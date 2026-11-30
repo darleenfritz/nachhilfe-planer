@@ -510,6 +510,7 @@
           <button type="button" class="tab" data-tab="lessons">Stunden</button>
           <button type="button" class="tab" data-tab="exams">Schulaufgaben<span class="tab-count" id="tab-count-exams" hidden></span></button>
           <button type="button" class="tab" data-tab="nachhol" id="tab-nachhol">Nachholstunden<span class="tab-count" id="tab-count-nachhol" hidden></span></button>
+          <button type="button" class="tab" data-tab="notes">Notizen</button>
           <button type="button" class="tab" data-tab="edit">Bearbeiten</button>
         </div>
 
@@ -589,6 +590,17 @@
             </div>
           </div>
           <div id="nachhol-history"></div>
+        </div>
+
+        <div class="tab-panel" data-panel="notes">
+          <div class="profile-card notes-card">
+            <div class="profile-card-head">
+              <span class="profile-card-title">Notizen</span>
+              <span class="student-meta" id="profile-notes-meta"></span>
+            </div>
+            <p class="hint notes-hint">Absprachen und Regeln für die Nachhilfe mit diesem Schüler. Wird automatisch gespeichert.</p>
+            <textarea class="profile-notes" id="profile-notes" placeholder="z. B. 30.11.: Nach der 5 mit den Eltern besprochen …"></textarea>
+          </div>
         </div>
 
         <div class="tab-panel" data-panel="edit">

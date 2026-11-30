@@ -138,6 +138,8 @@ const tabNachhol = document.getElementById('tab-nachhol');
 const tabCountExams = document.getElementById('tab-count-exams');
 const tabCountNachhol = document.getElementById('tab-count-nachhol');
 const profileFacts = document.getElementById('profile-facts');
+const profileNotes = document.getElementById('profile-notes');
+const profileNotesMeta = document.getElementById('profile-notes-meta');
 const profileExams = document.getElementById('profile-exams');
 const profileNachholCard = document.getElementById('profile-nachhol-card');
 const profileNachhol = document.getElementById('profile-nachhol');
@@ -1328,6 +1330,7 @@ function showStudentTab(tab) {
   studentPanels.forEach((panel) => {
     panel.hidden = panel.dataset.panel !== tab;
   });
+  if (tab === 'notes') fitNotes();
 }
 
 function birthdayInfo(student) {
@@ -1378,6 +1381,10 @@ function renderStudentProfile(student) {
   }
   if (student.angelegt) facts.push(...fact('Dabei seit', formatDate(student.angelegt)));
   profileFacts.replaceChildren(...facts);
+
+  profileNotes.value = student.notiz || '';
+  fitNotes();
+  profileNotesMeta.textContent = student.notizGeaendert ? `zuletzt geändert am ${formatDate(student.notizGeaendert)}` : '';
 
   const past = pastExams().filter((e) => e.studentId === student.id);
   const examItems = [...upcoming, ...past.slice(0, Math.max(1, 4 - upcoming.length))].slice(0, 4);
@@ -3941,6 +3948,37 @@ form.addEventListener('change', (event) => {
   if (event.target.name === 'art') updateArt();
   if (event.target.name === 'dauer') updatePrice();
 });
+
+function fitNotes() {
+  profileNotes.style.height = 'auto';
+  profileNotes.style.height = `${Math.max(profileNotes.scrollHeight, 360)}px`;
+}
+
+let notesTimer = null;
+
+async function saveNotes(id, value) {
+  clearTimeout(notesTimer);
+  const student = data.students.find((s) => s.id === id);
+  if (!student) return;
+  const text = value.trim();
+  if (text === (student.notiz || '')) return;
+  const saved = await persist(() => {
+    const target = data.students.find((s) => s.id === id);
+    target.notiz = text;
+    target.notizGeaendert = new Date().toISOString();
+  });
+  if (saved && editingId === id) profileNotesMeta.textContent = 'gespeichert';
+}
+
+profileNotes.addEventListener('input', () => {
+  fitNotes();
+  const id = editingId;
+  const value = profileNotes.value;
+  clearTimeout(notesTimer);
+  notesTimer = setTimeout(() => saveNotes(id, value), 800);
+});
+
+profileNotes.addEventListener('change', () => saveNotes(editingId, profileNotes.value));
 
 form.addEventListener('submit', async (event) => {
   event.preventDefault();
