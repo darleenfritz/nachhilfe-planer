@@ -4,3 +4,4 @@ dist/
 daten*.json
 anhaenge/
 Nachhilfe-Backup/
+*.zip

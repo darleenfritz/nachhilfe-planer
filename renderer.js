@@ -1354,7 +1354,7 @@ function renderStudentProfile(student) {
     tags.push(el('span', 'tag tag-accent', birthday.days === 0 ? `Hat heute Geburtstag, ${birthday.nextAge}!` : `Geburtstag ${countdownText(birthday.days)}`));
   }
   if (upcoming[0] && daysUntil(upcoming[0]) <= 14) {
-    tags.push(el('span', 'tag tag-accent', `${upcoming[0].art} ${countdownText(daysUntil(upcoming[0]))}`));
+    examTagTexts(upcoming[0]).forEach((text) => tags.push(el('span', 'tag tag-accent', text)));
   }
   const pause = pauseNote(student);
   if (pause) tags.push(el('span', 'tag', pause));
@@ -1736,7 +1736,9 @@ function todayLessons() {
       }
       const art = o.student.art === 'plattform' ? 'Plattform' : 'Privat';
       const carry = kind === 'cancelled' ? { key: '', notiz: '', ha: null } : lessonCarry(o);
+      const lastExam = kind === 'cancelled' ? null : lastLessonExam(o);
       return {
+        examNote: lastExam ? `${lastExam.art} am ${DAYS[examDate(lastExam).getDay()]}, letzte Stunde davor` : '',
         key: carry.key,
         notiz: carry.notiz,
         ha: carry.ha,
@@ -1803,6 +1805,41 @@ function todoTexts() {
   return texts;
 }
 
+function lessonsBeforeExam(exam, fromDay = startOfDay(new Date()), fromMinutes = nowMinutes()) {
+  const student = activeStudent(exam.studentId);
+  if (!student) return null;
+  const examDay = examDate(exam);
+  let count = 0;
+  for (let day = fromDay; day < examDay; day = addDays(day, 1)) {
+    occurrencesOn(day).forEach((o) => {
+      if (o.student.id !== student.id) return;
+      if (day.getTime() === fromDay.getTime() && o.start + o.dauer <= fromMinutes) return;
+      const record = findRecord(o.student.id, o.datum, o.zeit);
+      if (record && record.status === 'ausgefallen') return;
+      count += 1;
+    });
+  }
+  return count;
+}
+
+function lessonsBeforeText(count) {
+  if (count === null) return '';
+  if (count === 0) return 'keine Stunde mehr davor';
+  return count === 1 ? 'noch 1 Stunde davor' : `noch ${count} Stunden davor`;
+}
+
+function examTagTexts(exam) {
+  const lessons = lessonsBeforeText(lessonsBeforeExam(exam));
+  return [`${exam.art} ${countdownText(daysUntil(exam))}`, lessons].filter(Boolean);
+}
+
+function lastLessonExam(occ) {
+  const todayKey = dayKey(new Date());
+  const exam = upcomingExams().find((e) => e.studentId === occ.student.id && e.datum > todayKey);
+  if (!exam) return null;
+  return lessonsBeforeExam(exam, startOfDay(occ.date), occ.start + occ.dauer) === 0 ? exam : null;
+}
+
 function nextExamSummary() {
   const exam = upcomingExams()[0];
   if (!exam || daysUntil(exam) > 14) return null;
@@ -1815,6 +1852,7 @@ function nextExamSummary() {
     when: countdownText(daysUntil(exam)),
     date: `${DAYS[date.getDay()]}, ${date.getDate()}. ${shortMonth(date)}`,
     themen: exam.themen || '',
+    stunden: lessonsBeforeText(lessonsBeforeExam(exam)),
   };
 }
 
@@ -1869,6 +1907,7 @@ function renderToday(summary) {
         ha.addEventListener('click', () => toggleHomework(lesson.key));
         side.append(ha);
       }
+      if (lesson.examNote) side.append(el('div', 'hand today-exam', lesson.examNote));
       if (lesson.notiz) {
         const note = el('div', 'today-note');
         note.append(el('span', 'today-note-label', 'Notiz:'), el('span', 'hand', lesson.notiz));
@@ -1904,7 +1943,7 @@ function renderToday(summary) {
       summary.exam.days <= 1 ? summary.exam.when : String(summary.exam.days),
       summary.exam.days <= 1 ? '' : el('small', null, 'Tage'),
     );
-    tileExamMeta.textContent = `${summary.exam.date}${summary.exam.themen ? ` · ${summary.exam.themen}` : ''}`;
+    tileExamMeta.textContent = [summary.exam.date, summary.exam.stunden, summary.exam.themen].filter(Boolean).join(' · ');
   }
 
   tileBirthday.hidden = summary.birthdays.length === 0;
@@ -2218,6 +2257,24 @@ function lessonBlock(lesson) {
   return box;
 }
 
+const EXAM_SHORT = { Schulaufgabe: 'SA', Klassenarbeit: 'KA' };
+
+function examsOn(datum) {
+  return schulaufgaben()
+    .filter((e) => e.datum === datum && activeStudent(e.studentId))
+    .sort((a, b) => byFirstName(activeStudent(a.studentId), activeStudent(b.studentId)));
+}
+
+function examChip(exam) {
+  const student = activeStudent(exam.studentId);
+  const chip = el('button', 'wg-exam', `${EXAM_SHORT[exam.art] || exam.art} ${student.vorname}`);
+  chip.type = 'button';
+  chip.style.setProperty('--c', student.farbe);
+  chip.title = `${exam.art} ${fullName(student)}${exam.themen ? `: ${exam.themen}` : ''}`;
+  chip.addEventListener('click', () => openExamForm(exam));
+  return chip;
+}
+
 function renderWeekGrid(lessons) {
   const start = viewStart();
   const height = `${gridY(DAY_END)}px`;
@@ -2232,6 +2289,11 @@ function renderWeekGrid(lessons) {
     timesBody.append(label);
   }
   times.append(el('div', 'wg-head'), timesBody);
+
+  const examRows = scheduleMode === 'real'
+    ? Math.max(0, ...weekDays().map((tag) => examsOn(dayKey(dateForTag(tag))).length))
+    : 0;
+  weekGrid.style.setProperty('--exam-rows', String(examRows));
 
   const columns = weekDays().map((tag) => {
     const date = dateForTag(tag);
@@ -2249,6 +2311,12 @@ function renderWeekGrid(lessons) {
         head.classList.add('feiertag');
       }
       head.append(dateLine);
+      const exams = examsOn(dayKey(date));
+      if (exams.length > 0) {
+        const examBox = el('div', 'wg-exams');
+        examBox.append(...exams.map(examChip));
+        head.append(examBox);
+      }
       if (dayKey(date) === todayKey) head.classList.add('today');
     }
 
@@ -3449,7 +3517,10 @@ function archivedRow(student) {
       refreshHolidays();
     }
   });
-  actionCell.append(restoreBtn);
+  const deleteBtn = el('button', 'btn btn-small btn-archive', 'Endgültig löschen');
+  deleteBtn.addEventListener('click', () => deleteStudentForever(student));
+  actionCell.classList.add('archive-actions');
+  actionCell.append(restoreBtn, deleteBtn);
 
   row.append(nameCell(student), artCell(student), dateCell, actionCell);
   return row;
@@ -3487,7 +3558,7 @@ function studentCard(student) {
   const tags = el('div', 'sc-tags');
   if (student.hausaufgaben) tags.append(el('span', 'tag tag-ha', 'Hausaufgaben'));
   const exam = upcomingExams().find((e) => e.studentId === student.id);
-  if (exam && daysUntil(exam) <= 14) tags.append(el('span', 'tag tag-alert', `${exam.art} ${countdownText(daysUntil(exam))}`));
+  if (exam && daysUntil(exam) <= 14) examTagTexts(exam).forEach((text) => tags.append(el('span', 'tag tag-alert', text)));
   const pause = pauseNote(student);
   if (pause) tags.append(el('span', 'tag tag-alert', pause));
   const reg = regularity(student, '3m').ohne;
@@ -3496,6 +3567,29 @@ function studentCard(student) {
   card.append(head, times);
   if (tags.childNodes.length > 0) card.append(tags);
   return card;
+}
+
+async function deleteStudentForever(student) {
+  const question = `${fullName(student)} endgültig löschen? Alle Stunden, Rechnungen, Schulaufgaben mit Dateien und Notizen werden auch gelöscht und tauchen nicht mehr in den Einnahmen auf. Das lässt sich nicht rückgängig machen.`;
+  if (!(await askConfirm(question, 'Endgültig löschen'))) return;
+  const id = student.id;
+  const files = schulaufgaben()
+    .filter((e) => e.studentId === id)
+    .flatMap((e) => (e.dateien || []).map((f) => f.file));
+  const saved = await persist(() => {
+    data.students = data.students.filter((s) => s.id !== id);
+    data.stunden = stunden().filter((r) => r.studentId !== id);
+    data.sonderTermine = sonderTermine().filter((s) => s.studentId !== id);
+    data.nachholKorrekturen = nachholKorrekturen().filter((k) => k.studentId !== id);
+    data.rechnungen = rechnungen().filter((r) => r.studentId !== id);
+    data.schulaufgaben = schulaufgaben().filter((e) => e.studentId !== id);
+    data.notizen = notizen().filter((n) => n.studentId !== id);
+    data.haKontrolliert = (data.haKontrolliert || []).filter((k) => !k.startsWith(`${id}|`));
+  });
+  if (saved) {
+    files.forEach((file) => window.api.deleteFile(file));
+    renderArchive();
+  }
 }
 
 function renderStudents() {
