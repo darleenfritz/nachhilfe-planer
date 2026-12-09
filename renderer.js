@@ -59,9 +59,10 @@ let taskFormOpen = false;
 let editingTaskId = null;
 let taskTags = [];
 let taskClasses = [];
-let taskFile = null;
-let taskFileAdded = null;
-let taskFileRemoved = null;
+const MAX_TASK_FILES = 15;
+let taskFiles = [];
+let taskFilesAdded = [];
+let taskFilesRemoved = [];
 let taskClassFilter = null;
 let taskTagFilter = [];
 
@@ -110,6 +111,7 @@ const taskForm = document.getElementById('task-form');
 const taskFormTitle = document.getElementById('task-form-title');
 const taskFileBox = document.getElementById('task-file');
 const taskAttach = document.getElementById('task-attach');
+const taskFileCount = document.getElementById('task-file-count');
 const tagChips = document.getElementById('tag-chips');
 const tagEntry = document.getElementById('tag-entry');
 const tagSuggestions = document.getElementById('tag-suggestions');
@@ -2999,7 +3001,7 @@ function filteredTasks() {
     .filter((a) => taskClassFilter === null || a.klassen.length === 0 || a.klassen.includes(taskClassFilter))
     .filter((a) => taskTagFilter.every((tag) => a.tags.some((t) => normalize(t) === tag)))
     .filter((a) => {
-      const haystack = normalize([a.titel, ...a.tags, a.notiz || '', a.url || '', a.datei ? a.datei.name : ''].join(' '));
+      const haystack = normalize([a.titel, ...a.tags, a.notiz || '', a.url || '', ...taskDateien(a).map((f) => f.name)].join(' '));
       return words.every((w) => haystack.includes(w));
     })
     .sort((a, b) => a.titel.localeCompare(b.titel, 'de'));
@@ -3058,15 +3060,39 @@ function cleanUrl(text) {
   }
 }
 
+function taskDateien(task) {
+  if (task.dateien) return task.dateien;
+  return task.datei ? [task.datei] : [];
+}
+
+async function openTaskFile(file) {
+  const error = await window.api.openFile(file.file);
+  if (error) showAlert(`Die Datei konnte nicht geöffnet werden: ${error}`);
+}
+
 function taskRow(task) {
   const row = el('div', 'task-row');
+  const files = taskDateien(task);
 
   const info = el('div', 'task-info');
   info.append(el('div', 'student-name', task.titel));
-  const meta = [classText(task.klassen), task.url ? hostName(task.url) : '', task.datei ? `📎 ${task.datei.name}` : '']
+  let fileText = '';
+  if (files.length === 1) fileText = `📎 ${files[0].name}`;
+  if (files.length > 1) fileText = `📎 ${files.length} Dateien`;
+  const meta = [classText(task.klassen), task.url ? hostName(task.url) : '', fileText]
     .filter(Boolean)
     .join(' · ');
   if (meta) info.append(el('div', 'student-meta', meta));
+  if (files.length > 1 || (files.length === 1 && task.url)) {
+    const list = el('div', 'exam-files task-files');
+    files.forEach((f) => {
+      const btn = el('button', 'exam-file-name', `📎 ${f.name}`);
+      btn.type = 'button';
+      btn.addEventListener('click', () => openTaskFile(f));
+      list.append(btn);
+    });
+    info.append(list);
+  }
   if (task.tags.length > 0) {
     const tags = el('div', 'task-tags');
     task.tags.forEach((t) => {
@@ -3084,19 +3110,18 @@ function taskRow(task) {
   if (task.notiz) info.append(el('div', 'hand task-note', task.notiz));
 
   const actions = el('div', 'todo-actions task-actions');
-  const open = el('button', 'btn btn-small btn-primary', 'Öffnen');
-  open.addEventListener('click', async () => {
-    try {
-      if (task.url) await window.api.openLink(task.url);
-      else if (task.datei) {
-        const error = await window.api.openFile(task.datei.file);
-        if (error) showAlert(`Die Datei konnte nicht geöffnet werden: ${error}`);
+  if (task.url || files.length === 1) {
+    const open = el('button', 'btn btn-small btn-primary', 'Öffnen');
+    open.addEventListener('click', async () => {
+      try {
+        if (task.url) await window.api.openLink(task.url);
+        else await openTaskFile(files[0]);
+      } catch (error) {
+        showAlert(`Konnte nicht geöffnet werden: ${error.message}`);
       }
-    } catch (error) {
-      showAlert(`Konnte nicht geöffnet werden: ${error.message}`);
-    }
-  });
-  actions.append(open);
+    });
+    actions.append(open);
+  }
 
   if (task.url) {
     const copy = el('button', 'btn btn-small', 'Link kopieren');
@@ -3175,33 +3200,29 @@ function renderTaskClasses() {
 }
 
 function renderTaskFile() {
-  taskAttach.hidden = Boolean(taskFile);
-  if (!taskFile) {
-    taskFileBox.replaceChildren();
-    return;
-  }
-  const row = el('div', 'exam-file');
-  const name = el('button', 'exam-file-name', `📎 ${taskFile.name}`);
-  name.type = 'button';
-  name.addEventListener('click', async () => {
-    const error = await window.api.openFile(taskFile.file);
-    if (error) showAlert(`Die Datei konnte nicht geöffnet werden: ${error}`);
-  });
-  const remove = el('button', 'btn-icon', '×');
-  remove.type = 'button';
-  remove.setAttribute('aria-label', 'Datei entfernen');
-  remove.addEventListener('click', () => {
-    if (taskFileAdded === taskFile.file) {
-      window.api.deleteFile(taskFile.file);
-      taskFileAdded = null;
-    } else {
-      taskFileRemoved = taskFile.file;
-    }
-    taskFile = null;
-    renderTaskFile();
-  });
-  row.append(name, remove);
-  taskFileBox.replaceChildren(row);
+  taskAttach.hidden = taskFiles.length >= MAX_TASK_FILES;
+  taskFileCount.textContent = taskFiles.length > 0 ? `${taskFiles.length} von ${MAX_TASK_FILES}` : '';
+  taskFileBox.replaceChildren(...taskFiles.map((file) => {
+    const row = el('div', 'exam-file');
+    const name = el('button', 'exam-file-name', `📎 ${file.name}`);
+    name.type = 'button';
+    name.addEventListener('click', () => openTaskFile(file));
+    const remove = el('button', 'btn-icon', '×');
+    remove.type = 'button';
+    remove.setAttribute('aria-label', 'Datei entfernen');
+    remove.addEventListener('click', () => {
+      if (taskFilesAdded.includes(file.file)) {
+        window.api.deleteFile(file.file);
+        taskFilesAdded = taskFilesAdded.filter((f) => f !== file.file);
+      } else {
+        taskFilesRemoved.push(file.file);
+      }
+      taskFiles = taskFiles.filter((f) => f.file !== file.file);
+      renderTaskFile();
+    });
+    row.append(name, remove);
+    return row;
+  }));
 }
 
 function openTaskForm(task = null) {
@@ -3209,9 +3230,9 @@ function openTaskForm(task = null) {
   editingTaskId = task ? task.id : null;
   taskTags = task ? [...task.tags] : [];
   taskClasses = task ? [...task.klassen] : [];
-  taskFile = task && task.datei ? { ...task.datei } : null;
-  taskFileAdded = null;
-  taskFileRemoved = null;
+  taskFiles = task ? taskDateien(task).map((f) => ({ ...f })) : [];
+  taskFilesAdded = [];
+  taskFilesRemoved = [];
 
   taskForm.reset();
   const f = taskForm.elements;
@@ -4198,18 +4219,24 @@ taskAttach.addEventListener('click', async () => {
   try {
     const files = await window.api.pickFiles();
     if (files.length === 0) return;
-    files.slice(1).forEach((f) => window.api.deleteFile(f.file));
-    if (taskFileAdded) window.api.deleteFile(taskFileAdded);
-    taskFile = files[0];
-    taskFileAdded = files[0].file;
+    const free = MAX_TASK_FILES - taskFiles.length;
+    const kept = files.slice(0, free);
+    const dropped = files.slice(free);
+    dropped.forEach((f) => window.api.deleteFile(f.file));
+    taskFiles = [...taskFiles, ...kept];
+    taskFilesAdded = [...taskFilesAdded, ...kept.map((f) => f.file)];
     renderTaskFile();
+    if (dropped.length > 0) {
+      showAlert(`Pro Aufgabe gehen höchstens ${MAX_TASK_FILES} Dateien. ${dropped.length === 1 ? '1 Datei wurde' : `${dropped.length} Dateien wurden`} nicht angehängt.`);
+    }
   } catch (error) {
     showAlert(`Die Datei konnte nicht angehängt werden: ${error.message}`);
   }
 });
 
 document.getElementById('task-cancel').addEventListener('click', () => {
-  if (taskFileAdded) window.api.deleteFile(taskFileAdded);
+  taskFilesAdded.forEach((file) => window.api.deleteFile(file));
+  taskFilesAdded = [];
   closeTaskForm();
 });
 
@@ -4221,8 +4248,9 @@ taskDelete.addEventListener('click', async () => {
     data.aufgaben = aufgaben().filter((a) => a.id !== task.id);
   });
   if (saved) {
-    if (task.datei) window.api.deleteFile(task.datei.file);
-    if (taskFileAdded) window.api.deleteFile(taskFileAdded);
+    taskDateien(task).forEach((f) => window.api.deleteFile(f.file));
+    taskFilesAdded.forEach((file) => window.api.deleteFile(file));
+    taskFilesAdded = [];
     closeTaskForm();
   }
 });
@@ -4236,14 +4264,14 @@ taskForm.addEventListener('submit', async (event) => {
     showAlert('Der Link sieht nicht richtig aus. Kopiere ihn am besten direkt aus dem Browser.');
     return;
   }
-  if (!url && !taskFile) {
+  if (!url && taskFiles.length === 0) {
     showAlert('Bitte gib einen Link ein oder hänge eine Datei an.');
     return;
   }
   const values = {
     titel: f.titel.value.trim(),
     url: url || null,
-    datei: taskFile,
+    dateien: taskFiles,
     tags: taskTags,
     klassen: [...taskClasses].sort((a, b) => a - b),
     notiz: f.notiz.value.trim(),
@@ -4251,12 +4279,16 @@ taskForm.addEventListener('submit', async (event) => {
   const saved = await persist(() => {
     data.aufgaben = aufgaben();
     const existing = data.aufgaben.find((a) => a.id === editingTaskId);
-    if (existing) Object.assign(existing, values);
+    if (existing) {
+      Object.assign(existing, values);
+      delete existing.datei;
+    }
     else data.aufgaben.push({ id: crypto.randomUUID(), ...values, angelegt: new Date().toISOString() });
   });
   if (saved) {
-    if (taskFileRemoved) window.api.deleteFile(taskFileRemoved);
-    taskFileAdded = null;
+    taskFilesRemoved.forEach((file) => window.api.deleteFile(file));
+    taskFilesRemoved = [];
+    taskFilesAdded = [];
     closeTaskForm();
   }
 });
