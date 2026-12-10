@@ -11,20 +11,25 @@
   <div class="layout">
     <nav class="sidebar">
       <div class="brand">Nachhilfe<span>.</span></div>
-      <div class="brand-sub">von Darleen</div>
 
-      <button class="nav-item active" data-page="overview"><span class="num">01</span>Übersicht</button>
-      <button class="nav-item" data-page="students"><span class="num">02</span>Schüler</button>
-      <button class="nav-item" data-page="schedule"><span class="num">03</span>Stundenplan</button>
-      <button class="nav-item" data-page="holidays"><span class="num">04</span>Ferien</button>
-      <button class="nav-item" data-page="invoices"><span class="num">05</span>Rechnungen</button>
-      <button class="nav-item" data-page="exams"><span class="num">06</span>Schulaufgaben</button>
-      <button class="nav-item" data-page="tasks"><span class="num">07</span>Aufgaben</button>
+      <button class="nav-item active" data-page="overview"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg><span class="nav-label">Übersicht</span><span class="nav-badge" id="nav-badge-overview" hidden></span></button>
+
+      <div class="nav-group">Unterricht</div>
+      <button class="nav-item" data-page="schedule"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="17" rx="3"/><path d="M3 9h18M8 2v4M16 2v4"/></svg><span class="nav-label">Stundenplan</span></button>
+      <button class="nav-item" data-page="students"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="4"/><path d="M2 21c0-4 3-6 7-6s7 2 7 6"/><path d="M17 4a4 4 0 0 1 0 8M22 21c0-3-2-5-4-6"/></svg><span class="nav-label">Schüler</span><span class="nav-badge" id="nav-badge-students" hidden></span></button>
+      <button class="nav-item" data-page="exams"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h16M6 16l9-9 3 3-9 9H6z"/></svg><span class="nav-label">Schulaufgaben</span><span class="nav-badge" id="nav-badge-exams" hidden></span></button>
+      <button class="nav-item" data-page="tasks"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16M4 12h16M4 19h10"/></svg><span class="nav-label">Aufgaben</span></button>
+
+      <div class="nav-group">Organisation</div>
+      <button class="nav-item" data-page="invoices"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2h9l5 5v15H6z"/><path d="M14 2v6h6M9 13h8M9 17h6"/></svg><span class="nav-label">Rechnungen</span><span class="nav-badge" id="nav-badge-invoices" hidden></span></button>
+      <button class="nav-item" data-page="holidays"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5 19 19M5 19l1.5-1.5M17.5 6.5 19 5"/></svg><span class="nav-label">Ferien</span><span class="nav-badge" id="nav-badge-holidays" hidden></span></button>
 
       <div class="spacer"></div>
 
-      <button class="nav-item" data-page="archive"><span class="num">08</span>Archiv</button>
-      <button class="nav-item" data-page="settings"><span class="num">09</span>Einstellungen</button>
+      <div class="nav-foot">
+      <button class="nav-item nav-small" data-page="archive"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="5" rx="1.5"/><path d="M5 9v11h14V9M10 13h4"/></svg><span class="nav-label">Archiv</span></button>
+      <button class="nav-item nav-small" data-page="settings"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/></svg><span class="nav-label">Einstellungen</span></button>
+      </div>
     </nav>
 
     <main class="main">
@@ -37,48 +42,53 @@
       </div>
 
       <section class="page" id="page-overview">
-        <div class="overview-block">
-          <h2 class="block-title">Heute</h2>
-          <div class="today-grid">
-            <div class="today-main">
-              <div class="today-card">
-                <div class="today-list" id="today-list"></div>
-                <div class="today-free" id="today-free"></div>
-              </div>
-
-              <div class="today-section" id="todo-block" hidden>
-                <h3 class="today-section-title">Zu erledigen <span class="today-count" id="todo-count"></span></h3>
-                <div class="todo-list" id="todo-list"></div>
-              </div>
-
-              <div class="today-section next-days" id="next-days-block" hidden>
-                <h3 class="today-section-title">Die nächsten Tage</h3>
-                <div id="next-days"></div>
-              </div>
-            </div>
-            <div class="today-tiles">
-              <div class="tile tile-exam" id="tile-exam" hidden>
-                <div class="eyebrow" id="tile-exam-kicker"></div>
-                <div class="tile-exam-days" id="tile-exam-days"></div>
-                <div class="student-meta" id="tile-exam-meta"></div>
-              </div>
-              <div class="tile">
-                <div class="eyebrow">Noch nicht bezahlt</div>
-                <div class="tile-value" id="tile-money"></div>
-                <div class="student-meta" id="tile-money-meta"></div>
-              </div>
-              <div class="tile" id="tile-nachhol">
-                <div class="eyebrow">Nachholen</div>
-                <div class="tile-rows" id="tile-nachhol-list"></div>
-              </div>
-              <div class="tile tile-birthday" id="tile-birthday" hidden>
-                <div class="eyebrow">Geburtstag</div>
-                <div class="tile-rows" id="tile-birthday-list"></div>
-              </div>
-            </div>
+        <div class="ov-tiles">
+          <div class="tile tile-exam" id="tile-exam" hidden>
+            <div class="eyebrow" id="tile-exam-kicker"></div>
+            <div class="tile-exam-days" id="tile-exam-days"></div>
+            <div class="student-meta" id="tile-exam-meta"></div>
+          </div>
+          <div class="tile tile-money">
+            <div class="eyebrow">Noch nicht bezahlt</div>
+            <div class="tile-value" id="tile-money"></div>
+            <div class="student-meta" id="tile-money-meta"></div>
+          </div>
+          <div class="tile tile-nachhol" id="tile-nachhol">
+            <div class="eyebrow">Nachholen</div>
+            <div class="tile-rows" id="tile-nachhol-list"></div>
+          </div>
+          <div class="tile tile-birthday" id="tile-birthday" hidden>
+            <div class="eyebrow">Geburtstag</div>
+            <div class="tile-rows" id="tile-birthday-list"></div>
           </div>
         </div>
 
+        <div class="ov-grid">
+          <div class="ov-col">
+            <div class="ov-card today-card">
+              <h2 class="ov-title">Heute <span class="ov-count" id="today-count" hidden></span></h2>
+              <div class="today-list" id="today-list"></div>
+              <div class="today-free" id="today-free"></div>
+            </div>
+
+            <div class="ov-card" id="next-days-block" hidden>
+              <h2 class="ov-title">Die nächsten Tage</h2>
+              <div id="next-days"></div>
+            </div>
+          </div>
+
+          <div class="ov-col">
+            <div class="ov-todo" id="todo-block" hidden>
+              <h2 class="ov-title">Zu erledigen <span class="ov-count alert" id="todo-count"></span></h2>
+              <div class="todo-list" id="todo-list"></div>
+            </div>
+            <div class="ov-card ov-done" id="todo-empty" hidden>
+              <h2 class="ov-title">Zu erledigen</h2>
+              <div class="ov-done-text">Alles erledigt.</div>
+              <div class="student-meta">Hier erscheinen Stunden zum Bestätigen, Rechnungen und Ferienfragen.</div>
+            </div>
+          </div>
+        </div>
       </section>
 
       <section class="page" id="page-placeholder" hidden>
@@ -215,13 +225,12 @@
           <div class="income-chart" id="income-chart"></div>
         </div>
 
-        <div class="holiday-toolbar">
+        <div class="inv-toolbar">
           <div class="view-switch">
-            <button class="btn btn-small active" data-filter="alle">Alle</button>
-            <button class="btn btn-small" data-filter="offen">Offen</button>
-            <button class="btn btn-small" data-filter="verschickt">Verschickt</button>
+            <button class="btn btn-small active" data-filter="aktuell">Aktuell</button>
             <button class="btn btn-small" data-filter="bezahlt">Bezahlt</button>
           </div>
+          <span class="student-meta" id="inv-toolbar-note"></span>
         </div>
 
         <div class="invoice-list" id="invoice-list"></div>
@@ -303,62 +312,80 @@
       </section>
 
       <section class="page" id="page-tasks" hidden>
-        <div class="task-search-row">
-          <input type="search" class="task-search" id="task-search" placeholder="Suchen nach Titel oder Thema, z. B. Brüche">
-          <button class="btn btn-small" id="task-new">+ Aufgabe</button>
-        </div>
+        <div class="tasks-layout">
+          <aside class="task-sidebar">
+            <div class="task-side-title">Klasse</div>
+            <div class="class-grid" id="class-filter"></div>
+            <div class="task-side-title">Themen</div>
+            <div class="topic-list" id="tag-filter"></div>
+            <button type="button" class="btn btn-small theme-manage-btn" id="theme-manage">Themen verwalten</button>
+          </aside>
 
-        <form class="holiday-detail task-form" id="task-form" hidden>
-          <div class="eyebrow detail-student" id="task-form-title"></div>
-          <label class="field">
-            <span class="label">Titel</span>
-            <input type="text" name="titel" required placeholder="z. B. Übungsblatt Dreisatz">
-          </label>
-          <label class="field">
-            <span class="label">Link <em>oder unten Dateien</em></span>
-            <input type="text" name="url" placeholder="z. B. serlo.org/mathe">
-          </label>
-          <div class="field task-files-field">
-            <span class="label">Dateien <em id="task-file-count"></em></span>
-            <div class="exam-files" id="task-file"></div>
-            <button type="button" class="btn btn-small" id="task-attach">+ Dateien anhängen</button>
-          </div>
-          <div class="field">
-            <span class="label">Themen</span>
-            <div class="tag-input" id="tag-input">
-              <div class="tag-chips" id="tag-chips"></div>
-              <input type="text" id="tag-entry" list="tag-suggestions" placeholder="Thema tippen, Enter drücken">
+          <div class="task-main">
+            <div class="task-search-row">
+              <input type="search" class="task-search" id="task-search" placeholder="Suchen nach Titel, Thema oder Dateiname">
+              <button class="btn btn-primary" id="task-new">+ Aufgabe</button>
             </div>
-            <datalist id="tag-suggestions"></datalist>
-          </div>
-          <div class="field">
-            <span class="label">Klassenstufen <em>optional</em></span>
-            <div class="class-pills" id="task-classes"></div>
-          </div>
-          <label class="field">
-            <span class="label">Notiz <em>optional</em></span>
-            <textarea name="notiz" rows="2"></textarea>
-          </label>
-          <div class="todo-actions">
-            <button type="submit" class="btn btn-small btn-primary">Speichern</button>
-            <button type="button" class="btn btn-small" id="task-cancel">Abbrechen</button>
-            <button type="button" class="btn btn-small btn-archive" id="task-delete" hidden>Löschen</button>
-          </div>
-        </form>
-
-        <div class="task-filters">
-          <div class="task-filter-row">
-            <span class="label">Klasse</span>
-            <div class="class-pills" id="class-filter"></div>
-          </div>
-          <div class="task-filter-row">
-            <span class="label">Themen</span>
-            <div class="tag-cloud" id="tag-filter"></div>
+            <div class="task-active" id="task-count"></div>
+            <div class="task-grid" id="task-list"></div>
           </div>
         </div>
 
-        <div class="student-meta task-count" id="task-count"></div>
-        <div class="task-list" id="task-list"></div>
+        <div class="task-modal theme-modal" id="theme-modal" hidden>
+          <div class="task-form theme-form">
+            <div class="task-form-title">Themen verwalten</div>
+            <p class="hint">Zum Umbenennen einfach den Namen ändern. Heißt ein Thema danach wie ein anderes, werden beide zusammengelegt. Deine Aufgaben bleiben dabei erhalten.</p>
+            <div class="theme-add">
+              <input type="text" id="theme-new" placeholder="Neues Thema, z. B. Bruchrechnung">
+              <button type="button" class="btn btn-small btn-primary" id="theme-add">Hinzufügen</button>
+            </div>
+            <div class="theme-list" id="theme-list"></div>
+            <div class="todo-actions theme-actions">
+              <button type="button" class="btn btn-small" id="theme-close">Fertig</button>
+              <button type="button" class="btn btn-small btn-archive" id="theme-reset">Alle Themen zurücksetzen</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="task-modal" id="task-modal" hidden>
+          <form class="task-form" id="task-form" hidden>
+            <div class="task-form-title" id="task-form-title"></div>
+            <label class="field">
+              <span class="label">Titel</span>
+              <input type="text" name="titel" required placeholder="z. B. Übungsblatt Dreisatz">
+            </label>
+            <label class="field">
+              <span class="label">Link <em>oder unten Dateien</em></span>
+              <input type="text" name="url" placeholder="z. B. serlo.org/mathe">
+            </label>
+            <div class="field task-files-field">
+              <span class="label">Dateien <em id="task-file-count"></em></span>
+              <div class="exam-files" id="task-file"></div>
+              <button type="button" class="btn btn-small" id="task-attach">+ Dateien anhängen</button>
+            </div>
+            <div class="field">
+              <span class="label">Themen <button type="button" class="link-btn" id="theme-manage-form">Themen verwalten</button></span>
+              <div class="tag-input theme-picker" id="tag-input">
+                <div class="tag-chips" id="tag-chips"></div>
+                <input type="text" id="tag-entry" list="tag-suggestions" placeholder="Thema tippen, Enter drücken">
+              </div>
+              <datalist id="tag-suggestions"></datalist>
+            </div>
+            <div class="field">
+              <span class="label">Klassenstufen <em>optional</em></span>
+              <div class="class-pills" id="task-classes"></div>
+            </div>
+            <label class="field">
+              <span class="label">Notiz <em>optional</em></span>
+              <textarea name="notiz" rows="2"></textarea>
+            </label>
+            <div class="todo-actions">
+              <button type="submit" class="btn btn-small btn-primary">Speichern</button>
+              <button type="button" class="btn btn-small" id="task-cancel">Abbrechen</button>
+              <button type="button" class="btn btn-small btn-archive" id="task-delete" hidden>Löschen</button>
+            </div>
+          </form>
+        </div>
       </section>
 
       <section class="page" id="page-holidays" hidden>
@@ -521,7 +548,15 @@
                 <div class="profile-card-head"><span class="profile-card-title">Steckbrief</span></div>
                 <dl class="profile-facts" id="profile-facts"></dl>
               </div>
-              <div class="profile-card">
+              <div class="profile-card profile-notes-card">
+                <div class="profile-card-head">
+                  <span class="profile-card-title">Notizen</span>
+                  <span class="student-meta" id="profile-notes-date"></span>
+                </div>
+                <div class="profile-notes-text" id="profile-notes-text"></div>
+                <button type="button" class="profile-more" data-goto="notes" id="profile-notes-link">Notizen bearbeiten →</button>
+              </div>
+              <div class="profile-card" hidden>
                 <div class="profile-card-head"><span class="profile-card-title">Regelmäßigkeit</span></div>
                   <div class="reg-head">
                     <div class="reg-value" id="reg-value"></div>

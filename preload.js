@@ -16,6 +16,7 @@ contextBridge.exposeInMainWorld('api', {
   openLink: (url) => ipcRenderer.invoke('open-link', url),
   backupInfo: () => ipcRenderer.invoke('backup-info'),
   backupNow: () => ipcRenderer.invoke('backup-now'),
+  backupSnapshot: (label) => ipcRenderer.invoke('backup-snapshot', label),
   chooseBackupFolder: () => ipcRenderer.invoke('choose-backup-folder'),
   openBackupFolder: () => ipcRenderer.invoke('open-backup-folder'),
   notify: (title, body) => ipcRenderer.invoke('notify', { title, body }),

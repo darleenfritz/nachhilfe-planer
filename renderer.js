@@ -43,7 +43,7 @@ let drag = null;
 let selectedLesson = null;
 let extraOpen = false;
 let moving = false;
-let invoiceFilter = 'alle';
+let invoiceFilter = 'aktuell';
 let selectedInvoice = null;
 let invoiceYear = new Date().getFullYear();
 let regRange = '3m';
@@ -108,6 +108,7 @@ const examYearLabel = document.getElementById('exam-year-label');
 const taskSearch = document.getElementById('task-search');
 const taskNew = document.getElementById('task-new');
 const taskForm = document.getElementById('task-form');
+const taskModal = document.getElementById('task-modal');
 const taskFormTitle = document.getElementById('task-form-title');
 const taskFileBox = document.getElementById('task-file');
 const taskAttach = document.getElementById('task-attach');
@@ -223,6 +224,7 @@ const statVerschickt = document.getElementById('stat-verschickt');
 const statBezahlt = document.getElementById('stat-bezahlt');
 const statYear = document.getElementById('stat-year');
 const filterButtons = document.querySelectorAll('[data-filter]');
+const invoiceToolbarNote = document.getElementById('inv-toolbar-note');
 const incomeChart = document.getElementById('income-chart');
 const yearLabel = document.getElementById('year-label');
 const yearPrev = document.getElementById('year-prev');
@@ -1384,6 +1386,11 @@ function renderStudentProfile(student) {
   if (student.angelegt) facts.push(...fact('Dabei seit', formatDate(student.angelegt)));
   profileFacts.replaceChildren(...facts);
 
+  const notesText = document.getElementById('profile-notes-text');
+  notesText.textContent = student.notiz || 'Noch keine Notizen. Hier stehen später deine Absprachen und Regeln.';
+  notesText.classList.toggle('empty-note', !student.notiz);
+  document.getElementById('profile-notes-date').textContent = student.notizGeaendert ? `geändert am ${formatDate(student.notizGeaendert)}` : '';
+  document.getElementById('profile-notes-link').textContent = student.notiz ? 'Notizen bearbeiten →' : 'Notiz schreiben →';
   profileNotes.value = student.notiz || '';
   fitNotes();
   profileNotesMeta.textContent = student.notizGeaendert ? `zuletzt geändert am ${formatDate(student.notizGeaendert)}` : '';
@@ -1838,7 +1845,7 @@ function lessonsBeforeText(count) {
 }
 
 function examTagTexts(exam) {
-  const lessons = lessonsBeforeText(lessonsBeforeExam(exam));
+  const lessons = daysUntil(exam) === 0 ? '' : lessonsBeforeText(lessonsBeforeExam(exam));
   return [`${exam.art} ${countdownText(daysUntil(exam))}`, lessons].filter(Boolean);
 }
 
@@ -1861,7 +1868,7 @@ function nextExamSummary() {
     when: countdownText(daysUntil(exam)),
     date: `${DAYS[date.getDay()]}, ${date.getDate()}. ${shortMonth(date)}`,
     themen: exam.themen || '',
-    stunden: lessonsBeforeText(lessonsBeforeExam(exam)),
+    stunden: daysUntil(exam) === 0 ? '' : lessonsBeforeText(lessonsBeforeExam(exam)),
   };
 }
 
@@ -1887,9 +1894,31 @@ function buildSummary() {
   };
 }
 
+function setNavBadge(page, text, kind) {
+  const badge = document.getElementById(`nav-badge-${page}`);
+  if (!badge) return;
+  badge.hidden = !text;
+  badge.textContent = text || '';
+  badge.className = `nav-badge ${kind || ''}`;
+}
+
+function updateNavBadges(summary) {
+  setNavBadge('overview', summary.count > 0 ? String(summary.count) : '', 'alert');
+  const students = activeStudents().length;
+  setNavBadge('students', students > 0 ? String(students) : '', 'info');
+  const exams = upcomingExams().length;
+  setNavBadge('exams', exams > 0 ? String(exams) : '', 'info');
+  const unsent = allInvoices().filter((inv) => inv.status === 'offen' && inv.ready && inv.unconfirmed === 0).length;
+  setNavBadge('invoices', unsent > 0 ? `${unsent} offen` : '', 'soft-alert');
+  const holidays = holidayTodos().length;
+  setNavBadge('holidays', holidays > 0 ? `${holidays} offen` : '', 'soft-alert');
+}
+
 function publishSummary() {
   try {
-    window.api.sendSummary(buildSummary());
+    const summary = buildSummary();
+    updateNavBadges(summary);
+    window.api.sendSummary(summary);
   } catch (error) {
     console.error(error);
   }
@@ -1906,7 +1935,9 @@ function renderToday(summary) {
       const name = el('div', 'today-name', lesson.name);
       if (lesson.kind === 'done') name.append(el('span', 'wg-check', '✓'));
       info.append(name, el('div', 'student-meta', lesson.meta));
-      row.append(el('div', 'today-time', lesson.zeit), info);
+      const time = el('div', 'today-time', lesson.zeit);
+      time.append(el('small', null, `bis ${lesson.ende}`));
+      row.append(time, el('span', 'today-bar'), info);
       const side = el('div', 'today-side');
       if (lesson.status && lesson.kind !== 'done') side.append(el('div', 'hand today-status', lesson.status));
       if (lesson.ha !== null && lesson.ha !== undefined) {
@@ -2009,6 +2040,7 @@ function renderNextDays() {
 function renderOverview() {
   const summary = buildSummary();
   renderToday(summary);
+  updateNavBadges(summary);
   window.api.sendSummary(summary);
 
   const cards = [
@@ -2021,7 +2053,11 @@ function renderOverview() {
 
   todoList.replaceChildren(...cards);
   todoBlock.hidden = cards.length === 0;
+  document.getElementById('todo-empty').hidden = cards.length > 0;
   todoCount.textContent = String(cards.length);
+  const todayCount = document.getElementById('today-count');
+  todayCount.hidden = summary.lessons.length === 0;
+  todayCount.textContent = summary.lessons.length === 1 ? '1 Stunde' : `${summary.lessons.length} Stunden`;
   renderNextDays();
 }
 
@@ -2712,23 +2748,50 @@ function renderInvoices() {
 
   filterButtons.forEach((btn) => btn.classList.toggle('active', btn.dataset.filter === invoiceFilter));
 
-  const shown = list
-    .filter((inv) => invoiceFilter === 'alle' || inv.status === invoiceFilter)
-    .filter((inv) => inv.monat.startsWith(String(invoiceYear)) || inv.status !== 'bezahlt' || (paidDate(inv) && paidDate(inv).getFullYear() === invoiceYear));
   const nodes = [];
-  shown.forEach((inv) => {
-    nodes.push(invoiceRow(inv));
-    if (selectedInvoice === inv.key) {
-      const holder = el('div', 'invoice-open');
-      holder.append(invoiceEditor(inv, [['offen', 'Offen'], ['verschickt', 'Verschickt'], ['bezahlt', 'Bezahlt']], renderInvoices));
-      nodes.push(holder);
-    }
-  });
+  const section = (title, items, hint) => {
+    if (items.length === 0) return;
+    const head = el('div', 'inv-section-head');
+    head.append(el('span', 'inv-section-title', title), el('span', 'ov-count', String(items.length)));
+    if (hint) head.append(el('span', 'inv-section-hint', hint));
+    head.append(el('span', 'inv-section-sum', sum(items)));
+    const box = el('div', 'inv-section');
+    items.forEach((inv) => {
+      box.append(invoiceRow(inv));
+      if (selectedInvoice === inv.key) {
+        const holder = el('div', 'invoice-open');
+        holder.append(invoiceEditor(inv, [['offen', 'Offen'], ['verschickt', 'Verschickt'], ['bezahlt', 'Bezahlt']], renderInvoices));
+        box.append(holder);
+      }
+    });
+    nodes.push(head, box);
+  };
+
+  let shownCount = 0;
+  if (invoiceFilter === 'bezahlt') {
+    const paid = list.filter((inv) => inv.status === 'bezahlt' && (paidDate(inv) ? paidDate(inv).getFullYear() : Number(inv.monat.slice(0, 4))) === invoiceYear);
+    const months = [...new Set(paid.map((inv) => inv.monat))].sort((a, b) => b.localeCompare(a));
+    months.forEach((monat) => section(monthLabel(monat), paid.filter((inv) => inv.monat === monat)));
+    shownCount = paid.length;
+    invoiceToolbarNote.textContent = `Bezahlte Rechnungen ${invoiceYear}, das Jahr wechselst du oben bei den Einnahmen.`;
+    invoicesEmpty.textContent = `Keine bezahlten Rechnungen in ${invoiceYear}.`;
+  } else {
+    const toSend = list.filter((inv) => inv.status === 'offen' && inv.ready);
+    const waiting = list.filter((inv) => inv.status === 'verschickt');
+    const running = list.filter((inv) => inv.status === 'offen' && !inv.ready);
+    section('Zu verschicken', toSend, 'Monat ist abgeschlossen');
+    section('Warten auf Zahlung', waiting, 'schon verschickt');
+    section('Laufender Monat', running, 'kommt noch dazu');
+    shownCount = toSend.length + waiting.length + running.length;
+    invoiceToolbarNote.textContent = 'Bezahlte Rechnungen findest du unter „Bezahlt“.';
+    invoicesEmpty.textContent = list.length === 0
+      ? 'Noch keine Rechnungen. Sobald du Privatstunden bestätigst, erscheinen sie hier.'
+      : 'Alles bezahlt. Gerade ist keine Rechnung offen.';
+  }
 
   invoiceList.replaceChildren(...nodes);
-  invoiceList.hidden = shown.length === 0;
-  invoicesEmpty.hidden = shown.length > 0;
-  invoicesEmpty.textContent = list.length === 0 ? 'Noch keine Rechnungen. Sobald du Privatstunden bestätigst, erscheinen sie hier.' : `Keine passenden Rechnungen in ${invoiceYear}.`;
+  invoiceList.hidden = shownCount === 0;
+  invoicesEmpty.hidden = shownCount > 0;
 }
 
 function renderRegularity(student) {
@@ -2871,9 +2934,7 @@ function renderExams() {
 
   const upcoming = upcomingExams();
   const past = pastExams();
-  examCount.textContent = upcoming.length === 0
-    ? 'Keine kommenden Schulaufgaben.'
-    : `${upcoming.length} ${upcoming.length === 1 ? 'kommende Schulaufgabe' : 'kommende Schulaufgaben'}`;
+  examCount.textContent = '';
 
   const next = upcoming[0];
   examNext.hidden = !next;
@@ -2948,7 +3009,7 @@ function renderPastExams(past) {
       const metaText = meta.filter(Boolean).join(' · ');
       if (metaText) head.append(el('div', 'student-meta', metaText));
       const list = el('div', 'exam-list');
-      exams.forEach((e) => list.append(examRow(e, false)));
+      [...exams].sort((a, b) => a.datum.localeCompare(b.datum)).forEach((e) => list.append(examRow(e, false)));
       block.append(head, list);
       return block;
     });
@@ -2987,6 +3048,21 @@ function allTags() {
   return [...tags.values()].sort((a, b) => a.name.localeCompare(b.name, 'de'));
 }
 
+const NO_THEME = '__sonstiges__';
+
+function themenList() {
+  const source = Array.isArray(data.themen) ? data.themen : allTags().map((t) => t.name);
+  return [...source].sort((a, b) => a.localeCompare(b, 'de'));
+}
+
+function hasTheme(task, name) {
+  return task.tags.some((t) => normalize(t) === normalize(name));
+}
+
+function themeCount(name) {
+  return aufgaben().filter((a) => hasTheme(a, name)).length;
+}
+
 function classText(klassen) {
   if (klassen.length === 0) return '';
   const sorted = [...klassen].sort((a, b) => a - b);
@@ -2999,7 +3075,7 @@ function filteredTasks() {
   const words = normalize(taskSearch.value).split(/\s+/).filter(Boolean);
   return aufgaben()
     .filter((a) => taskClassFilter === null || a.klassen.length === 0 || a.klassen.includes(taskClassFilter))
-    .filter((a) => taskTagFilter.every((tag) => a.tags.some((t) => normalize(t) === tag)))
+    .filter((a) => taskTagFilter.every((tag) => (tag === NO_THEME ? a.tags.length === 0 : a.tags.some((t) => normalize(t) === tag))))
     .filter((a) => {
       const haystack = normalize([a.titel, ...a.tags, a.notiz || '', a.url || '', ...taskDateien(a).map((f) => f.name)].join(' '));
       return words.every((w) => haystack.includes(w));
@@ -3016,30 +3092,107 @@ function pill(text, active, onClick) {
 }
 
 function renderTaskFilters() {
-  const used = [...new Set(aufgaben().flatMap((a) => a.klassen))].sort((a, b) => a - b);
-  classFilter.replaceChildren(
-    pill('Alle', taskClassFilter === null, () => {
-      taskClassFilter = null;
-      renderTasks();
-    }),
-    ...used.map((k) => pill(String(k), taskClassFilter === k, () => {
+  const used = new Set(aufgaben().flatMap((a) => a.klassen));
+  const lowest = Math.min(5, ...used);
+  const levels = CLASS_LEVELS.filter((k) => k >= lowest);
+  classFilter.replaceChildren(...levels.map((k) => {
+    const btn = el('button', 'class-cell', String(k));
+    btn.type = 'button';
+    btn.classList.toggle('active', taskClassFilter === k);
+    btn.classList.toggle('unused', !used.has(k));
+    btn.addEventListener('click', () => {
       taskClassFilter = taskClassFilter === k ? null : k;
       renderTasks();
-    })),
-  );
+    });
+    return btn;
+  }));
 
-  const tags = allTags();
-  tagFilter.replaceChildren(...(tags.length === 0
-    ? [el('span', 'student-meta', 'Noch keine Themen.')]
-    : tags.map((tag) => {
-      const key = normalize(tag.name);
-      const btn = pill(`${tag.name} ${tag.count}`, taskTagFilter.includes(key), () => {
-        taskTagFilter = taskTagFilter.includes(key) ? taskTagFilter.filter((t) => t !== key) : [...taskTagFilter, key];
+  const tags = themenList().map((name) => ({ name, count: themeCount(name) }));
+  const noTheme = aufgaben().filter((a) => a.tags.length === 0).length;
+  const topic = (label, count, active, onClick) => {
+    const btn = el('button', `topic-item${active ? ' active' : ''}`);
+    btn.type = 'button';
+    btn.append(el('span', null, label), el('small', null, String(count)));
+    btn.addEventListener('click', onClick);
+    return btn;
+  };
+  tagFilter.replaceChildren(...(tags.length === 0 && noTheme === 0
+    ? [el('div', 'student-meta', 'Noch keine Themen.')]
+    : [
+      topic('Alle Themen', aufgaben().length, taskTagFilter.length === 0, () => {
+        taskTagFilter = [];
         renderTasks();
+      }),
+      ...tags.map((tag) => {
+        const key = normalize(tag.name);
+        return topic(tag.name, tag.count, taskTagFilter.includes(key), () => {
+          taskTagFilter = taskTagFilter.includes(key) ? taskTagFilter.filter((t) => t !== key && t !== NO_THEME) : [...taskTagFilter.filter((t) => t !== NO_THEME), key];
+          renderTasks();
+        });
+      }),
+      ...(noTheme > 0 ? [topic('Sonstiges', noTheme, taskTagFilter.includes(NO_THEME), () => {
+        taskTagFilter = taskTagFilter.includes(NO_THEME) ? [] : [NO_THEME];
+        renderTasks();
+      })] : []),
+    ]));
+}
+
+function filterChip(text, onRemove) {
+  const chip = el('button', 'filter-chip');
+  chip.type = 'button';
+  chip.append(text, el('b', null, '×'));
+  chip.addEventListener('click', onRemove);
+  return chip;
+}
+
+function renderTaskActive(count, total) {
+  const nodes = [];
+  if (total === 0) {
+    nodes.push('Noch keine Aufgaben gespeichert.');
+  } else {
+    nodes.push(`${count} ${count === 1 ? 'Aufgabe' : 'Aufgaben'}`);
+    if (taskClassFilter !== null || taskTagFilter.length > 0) {
+      nodes.push(' für');
+      if (taskClassFilter !== null) {
+        nodes.push(filterChip(`Klasse ${taskClassFilter}`, () => {
+          taskClassFilter = null;
+          renderTasks();
+        }));
+      }
+      taskTagFilter.forEach((key) => {
+        const tag = allTags().find((t) => normalize(t.name) === key);
+        nodes.push(filterChip(key === NO_THEME ? 'Sonstiges' : (tag ? tag.name : key), () => {
+          taskTagFilter = taskTagFilter.filter((t) => t !== key);
+          renderTasks();
+        }));
       });
-      btn.classList.add('tag-pill');
-      return btn;
-    })));
+    }
+  }
+  taskCount.replaceChildren(...nodes);
+}
+
+function fileKind(name) {
+  const ext = (name.split('.').pop() || '').toLowerCase();
+  if (['png', 'jpg', 'jpeg', 'heic', 'gif', 'webp'].includes(ext)) return 'BILD';
+  if (['doc', 'docx', 'pages'].includes(ext)) return 'DOC';
+  if (ext === 'pdf') return 'PDF';
+  return ext ? ext.slice(0, 4).toUpperCase() : 'DATEI';
+}
+
+function linkIcon() {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('stroke', 'currentColor');
+  svg.setAttribute('stroke-width', '2.2');
+  svg.setAttribute('stroke-linecap', 'round');
+  ['M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1', 'M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1'].forEach((d) => {
+    const path = document.createElementNS(ns, 'path');
+    path.setAttribute('d', d);
+    svg.append(path);
+  });
+  return svg;
 }
 
 function hostName(url) {
@@ -3070,46 +3223,58 @@ async function openTaskFile(file) {
   if (error) showAlert(`Die Datei konnte nicht geöffnet werden: ${error}`);
 }
 
-function taskRow(task) {
-  const row = el('div', 'task-row');
+function taskCard(task) {
+  const card = el('article', 'task-card');
   const files = taskDateien(task);
 
-  const info = el('div', 'task-info');
-  info.append(el('div', 'student-name', task.titel));
-  let fileText = '';
-  if (files.length === 1) fileText = `📎 ${files[0].name}`;
-  if (files.length > 1) fileText = `📎 ${files.length} Dateien`;
-  const meta = [classText(task.klassen), task.url ? hostName(task.url) : '', fileText]
-    .filter(Boolean)
-    .join(' · ');
-  if (meta) info.append(el('div', 'student-meta', meta));
-  if (files.length > 1 || (files.length === 1 && task.url)) {
-    const list = el('div', 'exam-files task-files');
-    files.forEach((f) => {
-      const btn = el('button', 'exam-file-name', `📎 ${f.name}`);
-      btn.type = 'button';
-      btn.addEventListener('click', () => openTaskFile(f));
-      list.append(btn);
-    });
-    info.append(list);
+  const head = el('div', 'task-card-head');
+  let type;
+  let sub;
+  if (files.length > 1) {
+    type = el('div', 'task-type multi', String(files.length));
+    sub = `${files.length} Dateien`;
+  } else if (files.length === 1 && !task.url) {
+    type = el('div', 'task-type file', fileKind(files[0].name));
+    sub = files[0].name;
+  } else {
+    type = el('div', 'task-type link');
+    type.append(linkIcon());
+    sub = hostName(task.url);
+    if (files.length === 1) sub = `${sub} · 1 Datei`;
   }
-  if (task.tags.length > 0) {
-    const tags = el('div', 'task-tags');
-    task.tags.forEach((t) => {
-      const chip = el('button', 'task-tag', t);
-      chip.type = 'button';
-      chip.addEventListener('click', () => {
-        const key = normalize(t);
-        if (!taskTagFilter.includes(key)) taskTagFilter = [...taskTagFilter, key];
-        renderTasks();
-      });
-      tags.append(chip);
-    });
-    info.append(tags);
-  }
-  if (task.notiz) info.append(el('div', 'hand task-note', task.notiz));
+  const titleBox = el('div', 'task-card-text');
+  titleBox.append(el('div', 'task-card-title', task.titel), el('div', 'task-card-sub', sub));
+  head.append(type, titleBox);
+  card.append(head);
 
-  const actions = el('div', 'todo-actions task-actions');
+  const tags = el('div', 'task-card-tags');
+  if (task.tags.length === 0) tags.append(el('span', 'task-chip none', 'Sonstiges'));
+  [...task.klassen].sort((a, b) => a - b).forEach((k) => tags.append(el('span', 'task-chip class', `Kl. ${k}`)));
+  task.tags.forEach((t) => {
+    const chip = el('button', 'task-chip', t);
+    chip.type = 'button';
+    chip.addEventListener('click', () => {
+      const key = normalize(t);
+      if (!taskTagFilter.includes(key)) taskTagFilter = [...taskTagFilter, key];
+      renderTasks();
+    });
+    tags.append(chip);
+  });
+  card.append(tags);
+
+  if (task.notiz) card.append(el('div', 'task-card-note', task.notiz));
+
+  const fileList = el('div', 'task-card-files');
+  fileList.hidden = true;
+  files.forEach((f) => {
+    const btn = el('button', 'exam-file-name', `📎 ${f.name}`);
+    btn.type = 'button';
+    btn.addEventListener('click', () => openTaskFile(f));
+    fileList.append(btn);
+  });
+
+  const foot = el('div', 'task-card-foot');
+  const showFiles = files.length > 1 || (files.length === 1 && task.url);
   if (task.url || files.length === 1) {
     const open = el('button', 'btn btn-small btn-primary', 'Öffnen');
     open.addEventListener('click', async () => {
@@ -3120,11 +3285,21 @@ function taskRow(task) {
         showAlert(`Konnte nicht geöffnet werden: ${error.message}`);
       }
     });
-    actions.append(open);
+    foot.append(open);
   }
-
+  if (showFiles) {
+    const toggle = el('button', `btn btn-small${task.url ? '' : ' btn-primary'}`, 'Dateien ›');
+    toggle.addEventListener('click', () => {
+      fileList.hidden = !fileList.hidden;
+      toggle.textContent = fileList.hidden ? 'Dateien ›' : 'Dateien ⌄';
+    });
+    foot.append(toggle);
+  }
+  const edit = el('button', 'btn btn-small', 'Bearbeiten');
+  edit.addEventListener('click', () => openTaskForm(task));
+  foot.append(edit);
   if (task.url) {
-    const copy = el('button', 'btn btn-small', 'Link kopieren');
+    const copy = el('button', 'btn btn-small btn-quiet', 'Link kopieren');
     copy.addEventListener('click', async () => {
       try {
         await navigator.clipboard.writeText(task.url);
@@ -3136,50 +3311,206 @@ function taskRow(task) {
         copy.textContent = 'Link kopieren';
       }, 2000);
     });
-    actions.append(copy);
+    foot.append(copy);
   }
 
-  const edit = el('button', 'btn btn-small', 'Bearbeiten');
-  edit.addEventListener('click', () => openTaskForm(task));
-  actions.append(edit);
-
-  row.append(info, actions);
-  return row;
+  card.append(fileList, foot);
+  return card;
 }
 
 function renderTasks() {
   taskForm.hidden = !taskFormOpen;
-  taskNew.classList.toggle('active', taskFormOpen && !editingTaskId);
+  taskModal.hidden = !taskFormOpen;
   renderTaskFilters();
 
   const list = filteredTasks();
   const total = aufgaben().length;
-  if (total === 0) taskCount.textContent = 'Noch keine Aufgaben gespeichert.';
-  else if (list.length === total) taskCount.textContent = `${total} ${total === 1 ? 'Aufgabe' : 'Aufgaben'}`;
-  else taskCount.textContent = `${list.length} von ${total} Aufgaben`;
+  renderTaskActive(list.length, total);
 
   taskList.replaceChildren(...(list.length === 0 && total > 0
     ? [el('div', 'history-empty', 'Nichts gefunden. Probier ein anderes Wort oder nimm einen Filter weg.')]
-    : list.map(taskRow)));
+    : list.map(taskCard)));
 }
 
 function renderTagChips() {
-  tagChips.replaceChildren(...taskTags.map((t) => {
-    const chip = el('span', 'task-tag');
-    const remove = el('button', 'tag-remove', '×');
-    remove.type = 'button';
-    remove.setAttribute('aria-label', `${t} entfernen`);
-    remove.addEventListener('click', () => {
-      taskTags = taskTags.filter((x) => x !== t);
-      renderTagChips();
-    });
-    chip.append(t, remove);
-    return chip;
-  }));
-  tagSuggestions.replaceChildren(...allTags()
-    .filter((t) => !taskTags.some((x) => normalize(x) === normalize(t.name)))
-    .map((t) => new Option(t.name)));
+  const names = [...themenList()];
+  taskTags.forEach((t) => {
+    if (!names.some((n) => normalize(n) === normalize(t))) names.push(t);
+  });
+  names.sort((a, b) => a.localeCompare(b, 'de'));
+  tagChips.replaceChildren(...(names.length === 0
+    ? [el('span', 'student-meta', 'Noch keine Themen. Leg sie unter „Themen verwalten“ an.')]
+    : names.map((name) => {
+      const on = taskTags.some((x) => normalize(x) === normalize(name));
+      const btn = el('button', `theme-pick${on ? ' active' : ''}`, name);
+      btn.type = 'button';
+      btn.addEventListener('click', () => {
+        taskTags = on ? taskTags.filter((x) => normalize(x) !== normalize(name)) : [...taskTags, name];
+        renderTagChips();
+      });
+      return btn;
+    })));
 }
+
+const themeModal = document.getElementById('theme-modal');
+const themeListBox = document.getElementById('theme-list');
+const themeNew = document.getElementById('theme-new');
+
+function afterThemeChange() {
+  renderThemeList();
+  renderTasks();
+  if (taskFormOpen) renderTagChips();
+}
+
+function renderThemeList() {
+  const names = themenList();
+  themeListBox.replaceChildren(...(names.length === 0
+    ? [el('div', 'student-meta', 'Noch keine Themen angelegt.')]
+    : names.map((name) => {
+      const row = el('div', 'theme-row');
+      const input = el('input', 'theme-name');
+      input.type = 'text';
+      input.value = name;
+      input.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter') {
+          event.preventDefault();
+          input.blur();
+        }
+        if (event.key === 'Escape') {
+          event.stopPropagation();
+          input.value = name;
+          input.blur();
+        }
+      });
+      input.addEventListener('change', () => renameTheme(name, input.value.trim()));
+      const count = themeCount(name);
+      const remove = el('button', 'btn-icon', '×');
+      remove.type = 'button';
+      remove.title = 'Thema löschen';
+      remove.addEventListener('click', () => deleteTheme(name));
+      row.append(input, el('span', 'student-meta', count === 1 ? '1 Aufgabe' : `${count} Aufgaben`), remove);
+      return row;
+    })));
+}
+
+function swapKey(list, oldKey, newKey) {
+  return [...new Set(list.map((k) => (k === oldKey ? newKey : k)))];
+}
+
+async function renameTheme(oldName, newName) {
+  if (!newName || newName === oldName) {
+    renderThemeList();
+    return;
+  }
+  const target = themenList().find((n) => n !== oldName && normalize(n) === normalize(newName));
+  if (target) {
+    const ok = await askConfirm(`„${oldName}“ und „${target}“ zusammenlegen? Alle Aufgaben mit „${oldName}“ bekommen dann „${target}“.`, 'Zusammenlegen');
+    if (!ok) {
+      renderThemeList();
+      return;
+    }
+  }
+  const finalName = target || newName;
+  const saved = await persist(() => {
+    const list = themenList().filter((n) => n !== oldName && normalize(n) !== normalize(finalName));
+    data.themen = [...list, finalName];
+    aufgaben().forEach((a) => {
+      if (!hasTheme(a, oldName)) return;
+      a.tags = [...a.tags.filter((t) => normalize(t) !== normalize(oldName) && normalize(t) !== normalize(finalName)), finalName];
+    });
+  });
+  if (saved) {
+    taskTagFilter = swapKey(taskTagFilter, normalize(oldName), normalize(finalName));
+    taskTags = swapKey(taskTags.map((t) => (normalize(t) === normalize(oldName) ? finalName : t)), finalName, finalName);
+  }
+  afterThemeChange();
+}
+
+async function deleteTheme(name) {
+  const count = themeCount(name);
+  if (count > 0) {
+    const ok = await askConfirm(`Thema „${name}“ löschen? Es wird bei ${count === 1 ? '1 Aufgabe' : `${count} Aufgaben`} entfernt. Die Aufgaben selbst bleiben.`, 'Löschen');
+    if (!ok) return;
+  }
+  const saved = await persist(() => {
+    data.themen = themenList().filter((n) => n !== name);
+    aufgaben().forEach((a) => {
+      if (hasTheme(a, name)) a.tags = a.tags.filter((t) => normalize(t) !== normalize(name));
+    });
+  });
+  if (saved) {
+    taskTagFilter = taskTagFilter.filter((k) => k !== normalize(name));
+    taskTags = taskTags.filter((t) => normalize(t) !== normalize(name));
+  }
+  afterThemeChange();
+}
+
+async function addTheme() {
+  const name = themeNew.value.trim();
+  if (!name) return;
+  if (themenList().some((n) => normalize(n) === normalize(name))) {
+    themeNew.value = '';
+    return;
+  }
+  const saved = await persist(() => {
+    data.themen = [...themenList(), name];
+  });
+  if (saved) themeNew.value = '';
+  afterThemeChange();
+  themeNew.focus();
+}
+
+function openThemeManager() {
+  themeNew.value = '';
+  renderThemeList();
+  themeModal.hidden = false;
+  themeNew.focus();
+}
+
+function closeThemeManager() {
+  themeModal.hidden = true;
+}
+
+document.getElementById('theme-manage').addEventListener('click', openThemeManager);
+document.getElementById('theme-manage-form').addEventListener('click', openThemeManager);
+document.getElementById('theme-close').addEventListener('click', closeThemeManager);
+document.getElementById('theme-add').addEventListener('click', addTheme);
+themeNew.addEventListener('keydown', (event) => {
+  if (event.key === 'Enter') {
+    event.preventDefault();
+    addTheme();
+  }
+});
+async function resetAllThemes() {
+  const count = aufgaben().filter((a) => a.tags.length > 0).length;
+  const question = `Alle Themen zurücksetzen? Die Themen werden bei ${count === 1 ? '1 Aufgabe' : `${count} Aufgaben`} entfernt und die Themenliste wird geleert. Deine Aufgaben mit Dateien, Links und Notizen bleiben alle erhalten und stehen danach unter „Sonstiges“. Vorher legt die App eine eigene Sicherung an.`;
+  if (!(await askConfirm(question, 'Zurücksetzen'))) return;
+  let file;
+  try {
+    file = await window.api.backupSnapshot('themen-reset');
+  } catch (error) {
+    showAlert(`Die Sicherung hat nicht geklappt, deshalb wurde nichts geändert: ${error.message}`);
+    return;
+  }
+  const saved = await persist(() => {
+    data.themen = [];
+    aufgaben().forEach((a) => {
+      a.tags = [];
+    });
+  });
+  if (!saved) return;
+  taskTagFilter = [];
+  taskTags = [];
+  afterThemeChange();
+  const name = String(file).split('/').pop();
+  showAlert(`Erledigt. Alle Aufgaben stehen jetzt unter „Sonstiges“. Die Sicherung von vorher heißt „${name}“ und liegt in deinem Backup-Ordner.`);
+}
+
+document.getElementById('theme-reset').addEventListener('click', resetAllThemes);
+
+themeModal.addEventListener('mousedown', (event) => {
+  if (event.target === themeModal) closeThemeManager();
+});
 
 function addTagFromEntry() {
   const parts = tagEntry.value.split(',').map((p) => p.trim()).filter(Boolean);
@@ -3247,7 +3578,6 @@ function openTaskForm(task = null) {
   renderTaskClasses();
   renderTaskFile();
   renderTasks();
-  taskForm.scrollIntoView({ block: 'nearest' });
   f.titel.focus();
 }
 
@@ -3589,8 +3919,6 @@ function studentCard(student) {
   if (exam && daysUntil(exam) <= 14) examTagTexts(exam).forEach((text) => tags.append(el('span', 'tag tag-alert', text)));
   const pause = pauseNote(student);
   if (pause) tags.append(el('span', 'tag tag-alert', pause));
-  const reg = regularity(student, '3m').ohne;
-  if (reg !== null) tags.append(el('span', 'tag', `${reg} % regelmäßig`));
 
   card.append(head, times);
   if (tags.childNodes.length > 0) card.append(tags);
@@ -3624,7 +3952,7 @@ function renderStudents() {
   const active = activeStudents();
   const plattform = active.filter((s) => s.art === 'plattform');
   const privat = active.filter((s) => s.art !== 'plattform');
-  const groups = plattform.length > 0 ? [['Plattform', plattform], ['Privat', privat]] : [[null, privat]];
+  const groups = plattform.length > 0 ? [['Privat', privat], ['Plattform', plattform]] : [[null, privat]];
 
   const nodes = [];
   groups.forEach(([label, list]) => {
@@ -3808,7 +4136,7 @@ function renderDetail() {
   detailAllLabel.textContent = `Für alle aus ${regionName(student)} übernehmen (${others.map((s) => s.vorname).join(', ')})`;
 }
 
-const REGION_COLORS = ['var(--ink)', 'var(--pink)', '#3D8BF2', '#F5A623', '#9B6BFF', '#22B573', '#00B8D9', '#A0522D'];
+const REGION_COLORS = ['#3D8BF2', '#FF2E88', '#F5A623', '#22B573', '#9B6BFF', '#00B8D9', '#A0522D', '#6E6E76'];
 
 function calendarRegions() {
   const groups = new Map();
@@ -3853,7 +4181,7 @@ function renderCalendar() {
 
   for (let i = 0; i < 12; i++) {
     const month = addMonths(start, i);
-    const box = el('div');
+    const box = el('div', 'cal-month');
     const heading = el('div', 'cal-month-title', `${monthName(month)} `);
     heading.append(el('small', null, String(month.getFullYear())));
 
@@ -3881,18 +4209,16 @@ function renderCalendar() {
       }
       cell.append(num);
 
-      const lines = el('div', 'cal-lines');
-      regions.forEach((region) => {
-        const line = el('span', 'cal-line');
-        const ferien = region.ferien.find((h) => h.start <= key && key <= h.end);
-        if (ferien) {
-          line.classList.add('on');
-          line.style.setProperty('--c', region.color);
-          line.title = `${ferien.name} in ${region.name}: ${region.students.join(', ')}`;
-        }
-        lines.append(line);
-      });
-      cell.append(lines);
+      const active = regions
+        .map((region) => ({ region, ferien: region.ferien.find((h) => h.start <= key && key <= h.end) }))
+        .filter((x) => x.ferien);
+      if (active.length > 0) {
+        cell.classList.add('ferien');
+        const step = 100 / active.length;
+        const stops = active.map((x, i) => `color-mix(in srgb, ${x.region.color} 30%, #FFFFFF) ${i * step}% ${(i + 1) * step}%`);
+        cell.style.background = `linear-gradient(90deg, ${stops.join(', ')})`;
+        cell.title = active.map((x) => `${x.ferien.name} in ${x.region.name}: ${x.region.students.join(', ')}`).join('\n');
+      }
       days.append(cell);
     }
 
@@ -4232,6 +4558,16 @@ taskAttach.addEventListener('click', async () => {
   } catch (error) {
     showAlert(`Die Datei konnte nicht angehängt werden: ${error.message}`);
   }
+});
+
+taskModal.addEventListener('mousedown', (event) => {
+  if (event.target === taskModal) document.getElementById('task-cancel').click();
+});
+
+document.addEventListener('keydown', (event) => {
+  if (event.key !== 'Escape' || !dialog.hidden) return;
+  if (!themeModal.hidden) closeThemeManager();
+  else if (!taskModal.hidden) document.getElementById('task-cancel').click();
 });
 
 document.getElementById('task-cancel').addEventListener('click', () => {

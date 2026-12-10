@@ -83,6 +83,17 @@ function runBackup(data = loadData()) {
   return backupInfo(data);
 }
 
+function snapshotBackup(label) {
+  const data = loadData();
+  const folder = backupFolder(data);
+  fs.mkdirSync(folder, { recursive: true });
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+  const safeLabel = String(label || 'aenderung').replace(/[^a-z0-9-]/gi, '');
+  const file = path.join(folder, `vor-${safeLabel}-${stamp}.json`);
+  writeJson(file, data);
+  return file;
+}
+
 function backupInfo(data = loadData()) {
   const folder = backupFolder(data);
   const files = backupFiles(folder);
@@ -414,6 +425,7 @@ ipcMain.handle('delete-file', (event, file) => deleteFile(file));
 ipcMain.handle('open-link', (event, url) => openLink(url));
 ipcMain.handle('backup-info', () => backupInfo());
 ipcMain.handle('backup-now', () => runBackup());
+ipcMain.handle('backup-snapshot', (event, label) => snapshotBackup(label));
 ipcMain.handle('choose-backup-folder', () => chooseBackupFolder());
 ipcMain.handle('open-backup-folder', () => {
   const folder = backupFolder(loadData());
