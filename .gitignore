@@ -5,3 +5,4 @@ daten*.json
 anhaenge/
 Nachhilfe-Backup/
 *.zip
+.renderer-backup-*

@@ -53,6 +53,11 @@
             <div class="tile-value" id="tile-money"></div>
             <div class="student-meta" id="tile-money-meta"></div>
           </div>
+          <div class="tile tile-plattform" id="tile-plattform" hidden>
+            <div class="eyebrow" id="tile-plattform-kicker"></div>
+            <div class="tile-value" id="tile-plattform-value"></div>
+            <div class="student-meta" id="tile-plattform-meta"></div>
+          </div>
           <div class="tile tile-nachhol" id="tile-nachhol">
             <div class="eyebrow">Nachholen</div>
             <div class="tile-rows" id="tile-nachhol-list"></div>
@@ -78,6 +83,7 @@
           </div>
 
           <div class="ov-col">
+            <div class="ov-card ferien-notes" id="ov-ferien-notes" hidden></div>
             <div class="ov-todo" id="todo-block" hidden>
               <h2 class="ov-title">Zu erledigen <span class="ov-count alert" id="todo-count"></span></h2>
               <div class="todo-list" id="todo-list"></div>
@@ -85,7 +91,6 @@
             <div class="ov-card ov-done" id="todo-empty" hidden>
               <h2 class="ov-title">Zu erledigen</h2>
               <div class="ov-done-text">Alles erledigt.</div>
-              <div class="student-meta">Hier erscheinen Stunden zum Bestätigen, Rechnungen und Ferienfragen.</div>
             </div>
           </div>
         </div>
@@ -140,7 +145,6 @@
               </select>
             </label>
           </div>
-          <p class="hint" id="extra-nachhol-row">Bei Plattformschülern zählt jede Zusatzstunde als Nachholstunde.</p>
           <div class="todo-actions">
             <button type="submit" class="btn btn-small btn-primary">Speichern</button>
             <button type="button" class="btn btn-small" id="extra-cancel">Abbrechen</button>
@@ -322,6 +326,11 @@
           </aside>
 
           <div class="task-main">
+            <div class="view-switch task-view-switch">
+              <button type="button" class="btn btn-small active" data-taskview="sammlung">Sammlung</button>
+              <button type="button" class="btn btn-small" data-taskview="archiv">Hausaufgaben-Archiv</button>
+              <button type="button" class="btn btn-small" data-taskview="merkblatt">Merkblätter</button>
+            </div>
             <div class="task-search-row">
               <input type="search" class="task-search" id="task-search" placeholder="Suchen nach Titel, Thema oder Dateiname">
               <button class="btn btn-primary" id="task-new">+ Aufgabe</button>
@@ -334,7 +343,6 @@
         <div class="task-modal theme-modal" id="theme-modal" hidden>
           <div class="task-form theme-form">
             <div class="task-form-title">Themen verwalten</div>
-            <p class="hint">Zum Umbenennen einfach den Namen ändern. Heißt ein Thema danach wie ein anderes, werden beide zusammengelegt. Deine Aufgaben bleiben dabei erhalten.</p>
             <div class="theme-add">
               <input type="text" id="theme-new" placeholder="Neues Thema, z. B. Bruchrechnung">
               <button type="button" class="btn btn-small btn-primary" id="theme-add">Hinzufügen</button>
@@ -354,7 +362,7 @@
               <span class="label">Titel</span>
               <input type="text" name="titel" required placeholder="z. B. Übungsblatt Dreisatz">
             </label>
-            <label class="field">
+            <label class="field" id="task-url-field">
               <span class="label">Link <em>oder unten Dateien</em></span>
               <input type="text" name="url" placeholder="z. B. serlo.org/mathe">
             </label>
@@ -363,7 +371,7 @@
               <div class="exam-files" id="task-file"></div>
               <button type="button" class="btn btn-small" id="task-attach">+ Dateien anhängen</button>
             </div>
-            <div class="field">
+            <div class="field" id="task-theme-field">
               <span class="label">Themen <button type="button" class="link-btn" id="theme-manage-form">Themen verwalten</button></span>
               <div class="tag-input theme-picker" id="tag-input">
                 <div class="tag-chips" id="tag-chips"></div>
@@ -371,7 +379,7 @@
               </div>
               <datalist id="tag-suggestions"></datalist>
             </div>
-            <div class="field">
+            <div class="field" id="task-class-field">
               <span class="label">Klassenstufen <em>optional</em></span>
               <div class="class-pills" id="task-classes"></div>
             </div>
@@ -394,13 +402,10 @@
             <button class="btn btn-small active" data-view="rows">Zeilen</button>
             <button class="btn btn-small" data-view="calendar">Kalender</button>
           </div>
-          <div class="legend">
-            <span><span class="legend-swatch status-pausiert"></span>pausiert</span>
-            <span><span class="legend-swatch status-weiter"></span>macht weiter</span>
-            <span><span class="legend-swatch status-offen"></span>noch offen</span>
-            <span><span class="legend-swatch tl-irrelevant" style="--c: var(--ink)"></span>betrifft keine Stunde</span>
-          </div>
+          <div class="legend" hidden></div>
         </div>
+
+        <div class="ov-card ferien-notes" id="holiday-ferien-notes" hidden></div>
 
         <div class="holiday-notice" id="holiday-notice" hidden></div>
 
@@ -421,7 +426,7 @@
               <div class="student-meta" id="detail-dates"></div>
             </div>
             <div class="detail-actions">
-              <div class="detail-buttons">
+              <div class="detail-buttons" hidden>
                 <button class="btn" data-status="weiter">Macht weiter</button>
                 <button class="btn" data-status="pausiert">Pausiert</button>
               </div>
@@ -457,6 +462,13 @@
               </span>
             </label>
             <p class="hint" id="rate-preview"></p>
+            <label class="field field-medium">
+              <span class="label">Plattform pro Einheit</span>
+              <span class="input-unit">
+                <input type="number" name="plattformSatz" min="0" step="0.5" required>
+                <span>€</span>
+              </span>
+            </label>
             <div class="form-actions">
               <button type="submit" class="btn btn-primary">Speichern</button>
               <span class="hand saved-note" id="settings-saved" hidden>Gespeichert!</span>
@@ -474,14 +486,12 @@
               </span>
             </label>
             <div class="notify-test">
-              <p class="hint">Mitteilungen für die Hausaufgaben stellst du in den Systemeinstellungen unter Mitteilungen ein. Die App erscheint dort erst nach ihrer ersten Mitteilung.</p>
               <button type="button" class="btn btn-small" id="notify-test">Testmitteilung senden</button>
             </div>
           </fieldset>
 
           <fieldset class="form-section">
             <legend class="section-title"><span class="num">III</span>Farben</legend>
-            <p class="hint">Wähle die zwei knalligen Akzentfarben der App. Sie gelten sofort, auch im Fenster in der Menüleiste.</p>
             <div class="color-presets" id="color-presets"></div>
             <div class="color-row">
               <label class="color-field">
@@ -511,7 +521,6 @@
 
           <fieldset class="form-section">
             <legend class="section-title"><span class="num">V</span>Sicherung</legend>
-            <p class="hint">Bei jeder Änderung legt die App eine Kopie deiner Daten an, eine Datei pro Tag. Die letzten 60 Tage bleiben erhalten.</p>
             <div class="backup-box">
               <div class="backup-status" id="backup-status"></div>
               <div class="student-meta backup-folder" id="backup-folder"></div>
@@ -633,7 +642,6 @@
               <span class="profile-card-title">Notizen</span>
               <span class="student-meta" id="profile-notes-meta"></span>
             </div>
-            <p class="hint notes-hint">Absprachen und Regeln für die Nachhilfe mit diesem Schüler. Wird automatisch gespeichert.</p>
             <textarea class="profile-notes" id="profile-notes" placeholder="z. B. 30.11.: Nach der 5 mit den Eltern besprochen …"></textarea>
           </div>
         </div>
@@ -710,6 +718,10 @@
                   </div>
                   <div class="price-preview" id="price-preview"></div>
                 </div>
+                <label class="field field-medium">
+                  <span class="label">Eigener Stundensatz</span>
+                  <input type="number" name="stundensatz" min="0" step="0.5" placeholder="">
+                </label>
                 <label class="field">
                   <span class="label">Rechnung an</span>
                   <input type="text" name="rechnungAn" placeholder="z. B. Vorname der Mutter">
@@ -717,7 +729,6 @@
               </div>
 
               <div id="plattform-fields" hidden>
-                <p class="hint">Plattform-Stunden dauern immer 45 Minuten.</p>
                 <label class="field field-medium">
                   <span class="label">Nachholstunden beim Anlegen</span>
                   <input type="number" name="nachholStart" min="0" value="0">
@@ -728,7 +739,6 @@
                 <input type="checkbox" name="hausaufgaben">
                 <span>
                   <strong>Bekommt Hausaufgaben</strong>
-                  <small>10 Minuten vor Ende jeder Stunde kommt eine Erinnerung</small>
                 </span>
               </label>
             </fieldset>

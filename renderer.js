@@ -181,7 +181,7 @@ const blockHint = document.getElementById('block-hint');
 const extraToggle = document.getElementById('extra-toggle');
 const extraForm = document.getElementById('extra-form');
 const extraStudent = document.getElementById('extra-student');
-const extraNachholRow = document.getElementById('extra-nachhol-row');
+const extraNachholRow = document.getElementById('extra-nachhol-row') || document.createElement('p');
 const weekPrev = document.getElementById('week-prev');
 const weekNext = document.getElementById('week-next');
 const weekToday = document.getElementById('week-today');
@@ -350,6 +350,14 @@ function formatEuro(value) {
 
 function formatDate(isoString) {
   return new Date(isoString).toLocaleDateString('de-DE', { day: 'numeric', month: 'long', year: 'numeric' });
+}
+
+function rateFor(student) {
+  return student && student.art !== 'plattform' && Number(student.stundensatz) > 0 ? Number(student.stundensatz) : data.settings.hourlyRate;
+}
+
+function studentPrice(student, minutes) {
+  return priceFor(minutes, rateFor(student));
 }
 
 function priceFor(minutes, rate = data.settings.hourlyRate) {
@@ -556,9 +564,92 @@ function holidayOn(student, date) {
   return (studentHolidays(student) || []).find((h) => h.start <= key && key <= h.end) || null;
 }
 
-function isPausedOn(student, date) {
-  const holiday = holidayOn(student, date);
-  return Boolean(holiday) && holidayStatus(student, holiday) === 'pausiert';
+function isPausedOn() {
+  return false;
+}
+
+const FERIEN_NOTES_DAYS = 42;
+const ferienNoteTimers = new Map();
+
+function ferienNoteText(student, holiday) {
+  const key = holidayKey(holiday);
+  const notes = student.ferienNotizen || {};
+  if (typeof notes[key] === 'string') return notes[key];
+  const old = student.ferien && student.ferien[key];
+  if (old === 'pausiert') return 'pausiert';
+  if (old === 'weiter') return 'macht weiter';
+  return '';
+}
+
+function saveFerienNote(studentId, key, value) {
+  clearTimeout(ferienNoteTimers.get(`${studentId}|${key}`));
+  ferienNoteTimers.delete(`${studentId}|${key}`);
+  return persist(() => {
+    const target = data.students.find((s) => s.id === studentId);
+    if (!target) return;
+    target.ferienNotizen = target.ferienNotizen || {};
+    target.ferienNotizen[key] = value.trim();
+  });
+}
+
+function upcomingFerien() {
+  const today = startOfDay(new Date());
+  const todayKey = dayKey(today);
+  const previewKey = dayKey(addDays(today, FERIEN_NOTES_DAYS));
+  return activeStudents()
+    .map((student) => {
+      const holiday = (studentHolidays(student) || [])
+        .filter((h) => h.end >= todayKey && h.start <= previewKey)
+        .sort((a, b) => a.start.localeCompare(b.start))[0];
+      return holiday ? { student, holiday } : null;
+    })
+    .filter(Boolean)
+    .sort((a, b) => (a.student.art === b.student.art ? 0 : a.student.art === 'privat' ? -1 : 1) || byFirstName(a.student, b.student));
+}
+
+function shortRange(holiday) {
+  const from = parseDay(holiday.start);
+  const to = parseDay(holiday.end);
+  return `${from.getDate()}.${from.getMonth() + 1}. bis ${to.getDate()}.${to.getMonth() + 1}.`;
+}
+
+function renderFerienNotes(box) {
+  if (box.contains(document.activeElement)) return;
+  const entries = upcomingFerien();
+  box.hidden = entries.length === 0;
+  if (entries.length === 0) {
+    box.replaceChildren();
+    return;
+  }
+  const names = [...new Set(entries.map((e) => e.holiday.name))];
+  const title = el('h2', 'ov-title', names.length === 1 ? names[0] : 'Kommende Ferien');
+  const list = el('div', 'fn-list');
+  entries.forEach(({ student, holiday }) => {
+    const key = holidayKey(holiday);
+    const row = el('label', 'fn-row');
+    const who = el('div', 'fn-who');
+    const dot = el('span', 'fn-dot');
+    dot.style.background = student.farbe;
+    const name = el('div', 'fn-name');
+    name.append(dot, student.vorname);
+    who.append(name, el('div', 'fn-dates', names.length === 1 ? shortRange(holiday) : `${holiday.name} · ${shortRange(holiday)}`));
+    const input = el('input', 'fn-input');
+    input.type = 'text';
+    input.value = ferienNoteText(student, holiday);
+    input.placeholder = 'Notiz';
+    input.addEventListener('input', () => {
+      const timerKey = `${student.id}|${key}`;
+      clearTimeout(ferienNoteTimers.get(timerKey));
+      ferienNoteTimers.set(timerKey, setTimeout(() => saveFerienNote(student.id, key, input.value), 800));
+    });
+    input.addEventListener('change', () => saveFerienNote(student.id, key, input.value));
+    input.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') input.blur();
+    });
+    row.append(who, input);
+    list.append(row);
+  });
+  box.replaceChildren(title, list);
 }
 
 function sameRegion(student) {
@@ -778,9 +869,10 @@ function nachholEvents(student) {
 
 function regStart(student, range) {
   const today = startOfDay(new Date());
-  const from = range === 'jahr'
-    ? schoolYearStart(today)
-    : new Date(today.getFullYear(), today.getMonth() - 3, today.getDate());
+  let from;
+  if (range === 'jahr') from = schoolYearStart(today);
+  else if (range === 'monat') from = new Date(today.getFullYear(), today.getMonth(), 1);
+  else from = new Date(today.getFullYear(), today.getMonth() - 3, today.getDate());
   const keys = [
     dayKey(from),
     data.stundenAb || dayKey(today),
@@ -843,10 +935,44 @@ function nachholStand(student) {
   return (student.nachholStart || 0) + nachholEvents(student).reduce((sum, e) => sum + e.delta, 0);
 }
 
-function lessonPrice(art, values) {
+async function changeLessonLength(record, minutes) {
+  if (!minutes || minutes === record.dauer) return false;
+  const rate = record.preis && record.dauer ? (record.preis * 60) / record.dauer : rateFor(data.students.find((st) => st.id === record.studentId));
+  const saved = await persist(() => {
+    const target = stunden().find((r) => r.id === record.id);
+    if (!target) return;
+    target.dauer = minutes;
+    const student = data.students.find((st) => st.id === target.studentId);
+    if (target.art === 'privat' || (student && student.art === 'privat')) target.preis = priceFor(minutes, rate);
+  });
+  if (!saved) return false;
+  const invoice = rechnungen().find((r) => r.studentId === record.studentId && r.monat === record.datum.slice(0, 7));
+  if (invoice && invoice.text) {
+    showAlert('Die Stunde ist geändert. Den Rechnungstext für diesen Monat hattest du aber von Hand bearbeitet. Unter Rechnungen kannst du mit „Text neu erstellen“ den neuen Betrag übernehmen.');
+  }
+  return true;
+}
+
+function lengthSelect(record, onChange) {
+  const select = el('select', 'length-select');
+  const options = [...new Set([...DURATIONS, record.dauer])].sort((a, b) => a - b);
+  options.forEach((m) => {
+    const option = new Option(`${m} Min`, String(m));
+    option.selected = m === record.dauer;
+    select.append(option);
+  });
+  select.title = 'Länge der Stunde ändern';
+  select.addEventListener('change', async () => {
+    const changed = await changeLessonLength(record, Number(select.value));
+    if (changed && onChange) onChange();
+  });
+  return select;
+}
+
+function lessonPrice(art, values, student) {
   if (art !== 'privat') return 0;
-  if (values.status === 'stattgefunden') return priceFor(values.dauer);
-  if (values.abgesagtVon === 'nichtErschienen') return priceFor(values.dauer) / 2;
+  if (values.status === 'stattgefunden') return studentPrice(student, values.dauer);
+  if (values.abgesagtVon === 'nichtErschienen') return studentPrice(student, values.dauer) / 2;
   return 0;
 }
 
@@ -865,7 +991,7 @@ function writeLessonRecord(occ, values) {
     art,
     status: values.status,
     dauer: values.dauer,
-    preis: lessonPrice(art, values),
+    preis: lessonPrice(art, values, occ.student),
     thema: values.thema || '',
     hausaufgaben: values.hausaufgaben !== false,
     letzteImMonat: Boolean(values.letzteImMonat),
@@ -1159,7 +1285,11 @@ function invoiceCard(inv) {
   return card;
 }
 
-function pauseNote(student) {
+function pauseNote() {
+  return null;
+}
+
+function pauseNoteOld(student) {
   const list = studentHolidays(student);
   if (!list) return null;
   const today = startOfDay(new Date());
@@ -1292,6 +1422,7 @@ async function openSettings() {
   eyebrow.textContent = 'Deine App';
   title.innerHTML = 'Einstellungen<em>.</em>';
   settingsForm.elements.hourlyRate.value = data.settings.hourlyRate;
+  settingsForm.elements.plattformSatz.value = plattformSatz();
   updateRatePreview();
   settingsSaved.hidden = true;
   showPage('settings');
@@ -1380,14 +1511,14 @@ function renderStudentProfile(student) {
     facts.push(...fact('Unterricht', `Plattform · ${student.dauer} Min`));
     facts.push(...fact('Nachholen', `${nachholNumber(nachholStand(student))} · ${nachholLabel(nachholStand(student))}`));
   } else {
-    facts.push(...fact('Unterricht', `${student.dauer} Min · ${formatEuro(priceFor(student.dauer))}`));
+    facts.push(...fact('Unterricht', `${student.dauer} Min · ${formatEuro(studentPrice(student, student.dauer))}${student.stundensatz ? ' · eigener Preis' : ''}`));
     if (student.rechnungAn) facts.push(...fact('Rechnung an', student.rechnungAn));
   }
   if (student.angelegt) facts.push(...fact('Dabei seit', formatDate(student.angelegt)));
   profileFacts.replaceChildren(...facts);
 
   const notesText = document.getElementById('profile-notes-text');
-  notesText.textContent = student.notiz || 'Noch keine Notizen. Hier stehen später deine Absprachen und Regeln.';
+  notesText.textContent = student.notiz || 'Noch keine Notizen.';
   notesText.classList.toggle('empty-note', !student.notiz);
   document.getElementById('profile-notes-date').textContent = student.notizGeaendert ? `geändert am ${formatDate(student.notizGeaendert)}` : '';
   document.getElementById('profile-notes-link').textContent = student.notiz ? 'Notizen bearbeiten →' : 'Notiz schreiben →';
@@ -1486,6 +1617,10 @@ function hasLessonIn(student, holiday) {
 }
 
 function holidayTodos() {
+  return [];
+}
+
+function holidayTodosOld() {
   const today = startOfDay(new Date());
   const todayKey = dayKey(today);
   const groups = new Map();
@@ -1642,7 +1777,7 @@ function lessonCard(occ) {
   const heading = el('div', 'todo-title', `${fullName(occ.student)} `);
   heading.append(el('em', null, `${weekdayName(occ.date)}, ${occ.date.getDate()}. ${monthName(occ.date)}`));
   const extraText = occ.sonder ? ` · ${sonderNote(occ.sonder)}` : '';
-  const meta = el('div', 'student-meta', `${formatTime(occ.start)} Uhr · ${occ.dauer} Minuten · ${formatEuro(priceFor(occ.dauer))}${extraText}`);
+  const meta = el('div', 'student-meta', `${formatTime(occ.start)} Uhr · ${occ.dauer} Minuten · ${formatEuro(studentPrice(occ.student, occ.dauer))}${extraText}`);
 
   const fields = el('div', 'lesson-fields');
   const topic = el('input', 'lesson-topic');
@@ -1694,7 +1829,7 @@ function lessonCard(occ) {
     if (mode === 'anders') {
       const label = el('span', 'lesson-extra-label', 'Tatsächliche Länge:');
       const buttons = DURATIONS.map((minutes) => {
-        const btn = el('button', 'btn btn-small', `${minutes} Min · ${formatEuro(priceFor(minutes))}`);
+        const btn = el('button', 'btn btn-small', `${minutes} Min · ${formatEuro(studentPrice(occ.student, minutes))}`);
         if (minutes === occ.dauer) btn.classList.add('chosen');
         btn.addEventListener('click', () => save({ status: 'stattgefunden', dauer: minutes }));
         return btn;
@@ -1706,7 +1841,7 @@ function lessonCard(occ) {
       pupil.addEventListener('click', () => save({ status: 'ausgefallen', dauer: occ.dauer, abgesagtVon: 'schueler' }));
       const me = el('button', 'btn btn-small', 'Ich');
       me.addEventListener('click', () => save({ status: 'ausgefallen', dauer: occ.dauer, abgesagtVon: 'ich' }));
-      const noShow = el('button', 'btn btn-small', `Nicht erschienen · ${formatEuro(priceFor(occ.dauer) / 2)}`);
+      const noShow = el('button', 'btn btn-small', `Nicht erschienen · ${formatEuro(studentPrice(occ.student, occ.dauer) / 2)}`);
       noShow.addEventListener('click', () => save({ status: 'ausgefallen', dauer: occ.dauer, abgesagtVon: 'nichtErschienen' }));
       extra.replaceChildren(label, pupil, me, noShow);
     }
@@ -1962,6 +2097,7 @@ function renderToday(summary) {
   if (summary.paused.length > 0) freeNodes.push(el('span', 'hand today-paused', `${summary.paused.join(', ')} pausiert`));
   todayFree.replaceChildren(...freeNodes);
 
+  renderPlattformTile();
   tileMoney.textContent = formatEuro(summary.unpaidCents / 100);
   tileMoneyMeta.textContent = summary.unpaidCents === 0
     ? 'Alles bezahlt.'
@@ -2037,7 +2173,25 @@ function renderNextDays() {
   }));
 }
 
+function plattformSatz() {
+  const value = Number(data.settings.plattformSatz);
+  return Number.isFinite(value) && value >= 0 && data.settings.plattformSatz !== undefined ? value : 15;
+}
+
+function renderPlattformTile() {
+  const tile = document.getElementById('tile-plattform');
+  const students = data.students.filter((s) => s.art === 'plattform' && !s.archiviert);
+  tile.hidden = students.length === 0;
+  if (students.length === 0) return;
+  const count = students.reduce((sum, s) => sum + lessonLog(s, 'monat').filter((e) => e.kind === 'da').length, 0);
+  const today = new Date();
+  document.getElementById('tile-plattform-kicker').textContent = `Plattform im ${today.toLocaleDateString('de-DE', { month: 'long' })}`;
+  document.getElementById('tile-plattform-value').textContent = formatEuro(count * plattformSatz());
+  document.getElementById('tile-plattform-meta').textContent = count === 1 ? '1 Einheit bisher' : `${count} Einheiten bisher`;
+}
+
 function renderOverview() {
+  renderFerienNotes(document.getElementById('ov-ferien-notes'));
   const summary = buildSummary();
   renderToday(summary);
   updateNavBadges(summary);
@@ -2223,8 +2377,7 @@ function renderWeekNav() {
   const sunday = addDays(weekStart, 6);
   const fromText = weekStart.getMonth() === sunday.getMonth() ? `${weekStart.getDate()}.` : `${weekStart.getDate()}. ${monthName(weekStart)}`;
   weekTitle.replaceChildren(`${fromText} `, el('em', null, 'bis'), ` ${sunday.getDate()}. ${monthName(sunday)}`);
-  const holidayText = weekHolidayInfo();
-  weekInfo.textContent = `KW ${isoWeek(weekStart)}${holidayText ? ` · ${holidayText}` : ''}`;
+  weekInfo.textContent = `KW ${isoWeek(weekStart)}`;
 }
 
 function startDrag(event, body, tag) {
@@ -2339,6 +2492,8 @@ function renderWeekGrid(lessons) {
     ? Math.max(0, ...weekDays().map((tag) => examsOn(dayKey(dateForTag(tag))).length))
     : 0;
   weekGrid.style.setProperty('--exam-rows', String(examRows));
+  const hasFeiertag = scheduleMode === 'real' && weekDays().some((tag) => feiertageOn(dayKey(dateForTag(tag))).length > 0);
+  weekGrid.style.setProperty('--feiertag-row', hasFeiertag ? '1' : '0');
 
   const columns = weekDays().map((tag) => {
     const date = dateForTag(tag);
@@ -2349,13 +2504,24 @@ function renderWeekGrid(lessons) {
     head.append(el('div', 'wg-day-name', DAYS[tag]));
     if (scheduleMode === 'real') {
       const dateLine = el('div', 'wg-day-date', `${date.getDate()}. ${shortMonth(date)}`);
+      head.append(dateLine);
       const names = feiertageOn(dayKey(date));
       if (names.length > 0) {
-        dateLine.append(el('span', 'wg-feiertag', ` · ${names.join(', ')}`));
-        dateLine.title = names.join(', ');
+        const feiertag = el('div', 'wg-feiertag', names.join(', '));
+        feiertag.title = names.join(', ');
+        head.append(feiertag);
         head.classList.add('feiertag');
       }
-      head.append(dateLine);
+      const ferienStudents = activeStudents()
+        .map((student) => ({ student, ferien: holidayOn(student, date) }))
+        .filter((x) => x.ferien);
+      if (ferienStudents.length > 0) {
+        const step = 100 / ferienStudents.length;
+        const stops = ferienStudents.map((x, i) => `${x.student.farbe} ${i * step}% ${(i + 1) * step}%`);
+        head.style.setProperty('--ferien-bar', `linear-gradient(90deg, ${stops.join(', ')})`);
+        head.classList.add('ferien');
+        head.title = ferienStudents.map((x) => `${x.student.vorname}: ${x.ferien.name}`).join('\n');
+      }
       const exams = examsOn(dayKey(date));
       if (exams.length > 0) {
         const examBox = el('div', 'wg-exams');
@@ -2506,6 +2672,11 @@ function renderLessonDetail(lessons) {
     }
 
     if (record) {
+      if (record.status === 'stattgefunden' && isPrivat) {
+        const lengthBox = el('label', 'length-field');
+        lengthBox.append('Länge', lengthSelect(record, () => renderSchedule()));
+        buttons.push(lengthBox);
+      }
       if (record.status === 'stattgefunden') buttons.push(topicInput(record));
       buttons.push(lessonActionButton('Zurücksetzen', '', () => resetLesson(lesson)));
     } else {
@@ -2773,7 +2944,6 @@ function renderInvoices() {
     const months = [...new Set(paid.map((inv) => inv.monat))].sort((a, b) => b.localeCompare(a));
     months.forEach((monat) => section(monthLabel(monat), paid.filter((inv) => inv.monat === monat)));
     shownCount = paid.length;
-    invoiceToolbarNote.textContent = `Bezahlte Rechnungen ${invoiceYear}, das Jahr wechselst du oben bei den Einnahmen.`;
     invoicesEmpty.textContent = `Keine bezahlten Rechnungen in ${invoiceYear}.`;
   } else {
     const toSend = list.filter((inv) => inv.status === 'offen' && inv.ready);
@@ -2783,7 +2953,6 @@ function renderInvoices() {
     section('Warten auf Zahlung', waiting, 'schon verschickt');
     section('Laufender Monat', running, 'kommt noch dazu');
     shownCount = toSend.length + waiting.length + running.length;
-    invoiceToolbarNote.textContent = 'Bezahlte Rechnungen findest du unter „Bezahlt“.';
     invoicesEmpty.textContent = list.length === 0
       ? 'Noch keine Rechnungen. Sobald du Privatstunden bestätigst, erscheinen sie hier.'
       : 'Alles bezahlt. Gerade ist keine Rechnung offen.';
@@ -3049,6 +3218,25 @@ function allTags() {
 }
 
 const NO_THEME = '__sonstiges__';
+let taskView = 'sammlung';
+
+function isArchiv(task) {
+  return Boolean(task.hausaufgabe);
+}
+
+function viewOf(task) {
+  if (task.merkblatt) return 'merkblatt';
+  return isArchiv(task) ? 'archiv' : 'sammlung';
+}
+
+function viewTasks() {
+  return aufgaben().filter((a) => viewOf(a) === taskView);
+}
+
+function matchesSearch(task, words) {
+  const haystack = normalize([task.titel, ...task.tags, task.notiz || '', task.url || '', ...taskDateien(task).map((f) => f.name)].join(' '));
+  return words.every((w) => haystack.includes(w));
+}
 
 function themenList() {
   const source = Array.isArray(data.themen) ? data.themen : allTags().map((t) => t.name);
@@ -3071,16 +3259,106 @@ function classText(klassen) {
   return `Klasse ${sorted.join(', ')}`;
 }
 
+function searchWords() {
+  return normalize(taskSearch.value).split(/\s+/).filter(Boolean);
+}
+
+function passesFilters(a) {
+  return (taskClassFilter === null || a.klassen.length === 0 || a.klassen.includes(taskClassFilter))
+    && taskTagFilter.every((tag) => (tag === NO_THEME ? a.tags.length === 0 : a.tags.some((t) => normalize(t) === tag)));
+}
+
 function filteredTasks() {
-  const words = normalize(taskSearch.value).split(/\s+/).filter(Boolean);
-  return aufgaben()
-    .filter((a) => taskClassFilter === null || a.klassen.length === 0 || a.klassen.includes(taskClassFilter))
-    .filter((a) => taskTagFilter.every((tag) => (tag === NO_THEME ? a.tags.length === 0 : a.tags.some((t) => normalize(t) === tag))))
-    .filter((a) => {
-      const haystack = normalize([a.titel, ...a.tags, a.notiz || '', a.url || '', ...taskDateien(a).map((f) => f.name)].join(' '));
-      return words.every((w) => haystack.includes(w));
-    })
-    .sort((a, b) => a.titel.localeCompare(b.titel, 'de'));
+  const words = searchWords();
+  const list = viewTasks().filter((a) => passesFilters(a) && matchesSearch(a, words));
+  if (taskView === 'merkblatt') return viewTasks().filter((a) => matchesSearch(a, words)).sort((a, b) => a.titel.localeCompare(b.titel, 'de'));
+  if (taskView === 'archiv') return list.sort((a, b) => (b.angelegt || '').localeCompare(a.angelegt || ''));
+  return list.sort((a, b) => a.titel.localeCompare(b.titel, 'de'));
+}
+
+function otherViewHits() {
+  const words = searchWords();
+  if (taskView === 'merkblatt') return 0;
+  if (words.length === 0 && taskClassFilter === null && taskTagFilter.length === 0) return 0;
+  const counterpart = taskView === 'archiv' ? 'sammlung' : 'archiv';
+  return aufgaben().filter((a) => viewOf(a) === counterpart && passesFilters(a) && matchesSearch(a, words)).length;
+}
+
+function archivRow(task) {
+  const row = el('div', 'archiv-row');
+  const files = taskDateien(task);
+  const type = el('div', 'task-type file', files[0] ? fileKind(files[0].name) : 'PDF');
+  const info = el('div', 'archiv-info');
+  info.append(el('div', 'archiv-title', task.titel));
+  const chips = el('div', 'task-card-tags');
+  [...task.klassen].sort((a, b) => a - b).forEach((k) => chips.append(el('span', 'task-chip class', `Kl. ${k}`)));
+  task.tags.forEach((t) => chips.append(el('span', 'task-chip', t)));
+  if (task.tags.length === 0) chips.append(el('span', 'task-chip none', 'Sonstiges'));
+  if (files.length > 1) chips.append(el('span', 'task-chip none', `${files.length} Dateien`));
+  info.append(chips);
+
+  const actions = el('div', 'archiv-actions');
+  if (files.length > 0) {
+    const open = el('button', 'btn btn-small btn-primary', 'Öffnen');
+    open.addEventListener('click', () => openTaskFile(files[0]));
+    actions.append(open);
+  }
+  const edit = el('button', 'btn btn-small', 'Bearbeiten');
+  edit.addEventListener('click', () => openTaskForm(task));
+  const promote = el('button', 'btn btn-small btn-quiet', 'In Sammlung übernehmen');
+  promote.addEventListener('click', async () => {
+    const saved = await persist(() => {
+      const target = aufgaben().find((a) => a.id === task.id);
+      if (target) delete target.hausaufgabe;
+    });
+    if (saved) renderTasks();
+  });
+  actions.append(edit, promote);
+
+  row.append(type, info, actions);
+  return row;
+}
+
+function merkblattRow(task) {
+  const row = el('div', 'archiv-row merkblatt-row');
+  const files = taskDateien(task);
+  const type = el('div', 'task-type file', files[0] ? fileKind(files[0].name) : 'LINK');
+  const info = el('div', 'archiv-info');
+  info.append(el('div', 'archiv-title', task.titel));
+  if (files.length > 1) {
+    const chips = el('div', 'task-card-tags');
+    chips.append(el('span', 'task-chip none', `${files.length} Dateien`));
+    info.append(chips);
+  }
+  const actions = el('div', 'archiv-actions');
+  if (files.length > 0 || task.url) {
+    const open = el('button', 'btn btn-small btn-primary', 'Öffnen');
+    open.addEventListener('click', () => (files.length > 0 ? openTaskFile(files[0]) : window.api.openLink(task.url)));
+    actions.append(open);
+  }
+  const edit = el('button', 'btn btn-small', 'Bearbeiten');
+  edit.addEventListener('click', () => openTaskForm(task));
+  actions.append(edit);
+  row.append(type, info, actions);
+  return row;
+}
+
+function archivList(list) {
+  const nodes = [];
+  let current = null;
+  let box = null;
+  list.forEach((task) => {
+    const key = (task.angelegt || '').slice(0, 7) || 'ohne';
+    if (key !== current) {
+      current = key;
+      const label = key === 'ohne' ? 'Ohne Datum' : monthLabel(key);
+      nodes.push(el('div', 'archiv-month', label));
+      box = el('div', 'archiv-box');
+      nodes.push(box);
+    }
+    box.append(archivRow(task));
+  });
+  return nodes;
 }
 
 function pill(text, active, onClick) {
@@ -3092,7 +3370,7 @@ function pill(text, active, onClick) {
 }
 
 function renderTaskFilters() {
-  const used = new Set(aufgaben().flatMap((a) => a.klassen));
+  const used = new Set(viewTasks().flatMap((a) => a.klassen));
   const lowest = Math.min(5, ...used);
   const levels = CLASS_LEVELS.filter((k) => k >= lowest);
   classFilter.replaceChildren(...levels.map((k) => {
@@ -3107,8 +3385,8 @@ function renderTaskFilters() {
     return btn;
   }));
 
-  const tags = themenList().map((name) => ({ name, count: themeCount(name) }));
-  const noTheme = aufgaben().filter((a) => a.tags.length === 0).length;
+  const tags = themenList().map((name) => ({ name, count: viewTasks().filter((a) => hasTheme(a, name)).length }));
+  const noTheme = viewTasks().filter((a) => a.tags.length === 0).length;
   const topic = (label, count, active, onClick) => {
     const btn = el('button', `topic-item${active ? ' active' : ''}`);
     btn.type = 'button';
@@ -3119,7 +3397,7 @@ function renderTaskFilters() {
   tagFilter.replaceChildren(...(tags.length === 0 && noTheme === 0
     ? [el('div', 'student-meta', 'Noch keine Themen.')]
     : [
-      topic('Alle Themen', aufgaben().length, taskTagFilter.length === 0, () => {
+      topic('Alle Themen', viewTasks().length, taskTagFilter.length === 0, () => {
         taskTagFilter = [];
         renderTasks();
       }),
@@ -3147,10 +3425,14 @@ function filterChip(text, onRemove) {
 
 function renderTaskActive(count, total) {
   const nodes = [];
-  if (total === 0) {
-    nodes.push('Noch keine Aufgaben gespeichert.');
+  const archiv = taskView === 'archiv';
+  if (taskView === 'merkblatt') {
+    if (total === 0) nodes.push('Noch keine Merkblätter.');
+    else nodes.push(`${count} ${count === 1 ? 'Merkblatt' : 'Merkblätter'}`);
+  } else if (total === 0) {
+    nodes.push(archiv ? 'Noch keine Hausaufgaben abgelegt. Mit „+ Hausaufgabe“ legst du dein erstes PDF ab.' : 'Noch keine Aufgaben gespeichert.');
   } else {
-    nodes.push(`${count} ${count === 1 ? 'Aufgabe' : 'Aufgaben'}`);
+    nodes.push(archiv ? `${count} ${count === 1 ? 'Hausaufgabe' : 'Hausaufgaben'}` : `${count} ${count === 1 ? 'Aufgabe' : 'Aufgaben'}`);
     if (taskClassFilter !== null || taskTagFilter.length > 0) {
       nodes.push(' für');
       if (taskClassFilter !== null) {
@@ -3167,6 +3449,15 @@ function renderTaskActive(count, total) {
         }));
       });
     }
+  }
+  const other = otherViewHits();
+  if (other > 0) {
+    const link = el('button', 'other-hits', archiv
+      ? `Auch ${other} ${other === 1 ? 'Treffer' : 'Treffer'} in der Sammlung ›`
+      : `Auch ${other} ${other === 1 ? 'Treffer' : 'Treffer'} im Hausaufgaben-Archiv ›`);
+    link.type = 'button';
+    link.addEventListener('click', () => setTaskView(archiv ? 'sammlung' : 'archiv'));
+    nodes.push(link);
   }
   taskCount.replaceChildren(...nodes);
 }
@@ -3323,14 +3614,37 @@ function renderTasks() {
   taskModal.hidden = !taskFormOpen;
   renderTaskFilters();
 
+  const archiv = taskView === 'archiv';
+  document.querySelectorAll('[data-taskview]').forEach((btn) => btn.classList.toggle('active', btn.dataset.taskview === taskView));
+  const merkblatt = taskView === 'merkblatt';
+  taskNew.textContent = merkblatt ? '+ Merkblatt' : (archiv ? '+ Hausaufgabe' : '+ Aufgabe');
+  taskList.classList.toggle('archiv-mode', archiv || merkblatt);
+  document.querySelector('.tasks-layout').classList.toggle('no-sidebar', merkblatt);
+  taskSearch.placeholder = merkblatt ? 'Merkblatt suchen' : 'Suchen nach Titel, Thema oder Dateiname';
+
   const list = filteredTasks();
-  const total = aufgaben().length;
+  const total = viewTasks().length;
   renderTaskActive(list.length, total);
 
-  taskList.replaceChildren(...(list.length === 0 && total > 0
-    ? [el('div', 'history-empty', 'Nichts gefunden. Probier ein anderes Wort oder nimm einen Filter weg.')]
-    : list.map(taskCard)));
+  let nodes;
+  if (list.length === 0 && total > 0) nodes = [el('div', 'history-empty', 'Nichts gefunden. Probier ein anderes Wort oder nimm einen Filter weg.')];
+  else if (merkblatt) {
+    const box = el('div', 'archiv-box');
+    box.append(...list.map(merkblattRow));
+    nodes = list.length > 0 ? [box] : [];
+  }
+  else nodes = archiv ? archivList(list) : list.map(taskCard);
+  taskList.replaceChildren(...nodes);
 }
+
+function setTaskView(view) {
+  taskView = view;
+  taskClassFilter = null;
+  taskTagFilter = [];
+  renderTasks();
+}
+
+document.querySelectorAll('[data-taskview]').forEach((btn) => btn.addEventListener('click', () => setTaskView(btn.dataset.taskview)));
 
 function renderTagChips() {
   const names = [...themenList()];
@@ -3572,7 +3886,14 @@ function openTaskForm(task = null) {
   f.notiz.value = task ? task.notiz || '' : '';
   tagEntry.value = '';
 
-  taskFormTitle.textContent = task ? 'Aufgabe bearbeiten' : 'Aufgabe hinzufügen';
+  const formView = task ? viewOf(task) : taskView;
+  const asMerkblatt = formView === 'merkblatt';
+  document.getElementById('task-theme-field').hidden = asMerkblatt;
+  document.getElementById('task-class-field').hidden = asMerkblatt;
+  if (asMerkblatt) taskFormTitle.textContent = task ? 'Merkblatt bearbeiten' : 'Merkblatt ablegen';
+  else taskFormTitle.textContent = formView === 'archiv'
+    ? (task ? 'Hausaufgabe bearbeiten' : 'Hausaufgabe ablegen')
+    : (task ? 'Aufgabe bearbeiten' : 'Aufgabe hinzufügen');
   taskDelete.hidden = !task;
   renderTagChips();
   renderTaskClasses();
@@ -3604,7 +3925,9 @@ function renderHistory(student) {
     else if (record.status === 'ausgefallen') statusText = `ausgefallen (${record.abgesagtVon === 'ich' ? 'ich' : 'Schüler'})`;
     row.append(
       el('span', 'history-date', shortDate(parseDay(record.datum))),
-      el('span', `history-status ${record.status}`, statusText),
+      record.status === 'stattgefunden' && (record.art === 'privat' || student.art === 'privat')
+        ? lengthSelect(record, () => renderHistory(student))
+        : el('span', `history-status ${record.status}`, statusText),
       record.status === 'stattgefunden' ? topicInput(record) : el('span', null, record.thema || ''),
       el('span', 'history-price', record.preis ? formatEuro(record.preis) : ''),
     );
@@ -3673,8 +3996,13 @@ function updateArt() {
 
 function updatePrice() {
   const minutes = Number(form.elements.dauer.value);
-  pricePreview.textContent = `${formatEuro(priceFor(minutes))} pro Stunde, bei ${formatEuro(data.settings.hourlyRate)} für 60 Minuten`;
+  const own = Number(form.elements.stundensatz.value);
+  const rate = own > 0 ? own : data.settings.hourlyRate;
+  form.elements.stundensatz.placeholder = `${String(data.settings.hourlyRate).replace('.', ',')} € Standard`;
+  pricePreview.textContent = `${formatEuro(priceFor(minutes, rate))} pro Stunde`;
 }
+
+form.elements.stundensatz.addEventListener('input', updatePrice);
 
 function updateRatePreview() {
   const rate = Number(settingsForm.elements.hourlyRate.value);
@@ -3765,6 +4093,7 @@ function fillForm(student) {
   if (student.art === 'privat') {
     f.dauer.value = String(student.dauer);
     f.rechnungAn.value = student.rechnungAn || '';
+    f.stundensatz.value = student.stundensatz || '';
   } else {
     f.nachholStart.value = student.nachholStart;
   }
@@ -3797,6 +4126,7 @@ function readForm() {
     art,
     dauer: art === 'privat' ? Number(f.dauer.value) : 45,
     rechnungAn: art === 'privat' ? f.rechnungAn.value.trim() : null,
+    stundensatz: art === 'privat' && Number(f.stundensatz.value) > 0 ? Number(f.stundensatz.value) : null,
     nachholStart: art === 'plattform' ? Number(f.nachholStart.value) : 0,
     termine: readTermine(),
     hausaufgaben: f.hausaufgaben.checked,
@@ -3849,7 +4179,7 @@ function studentRow(student) {
   if (student.art === 'plattform') {
     lastCell.append(el('div', 'student-time', nachholNumber(nachholStand(student))), el('div', 'student-meta', nachholStand(student) < 0 ? 'im Voraus' : 'nachzuholen'));
   } else {
-    lastCell.append(el('div', 'student-time', formatEuro(priceFor(student.dauer))), el('div', 'student-meta', 'pro Stunde'));
+    lastCell.append(el('div', 'student-time', formatEuro(studentPrice(student, student.dauer))), el('div', 'student-meta', 'pro Stunde'));
   }
 
   row.append(first, artCell(student), timeCell, lastCell);
@@ -3910,7 +4240,7 @@ function studentCard(student) {
 
   const times = el('div', 'sc-times', student.termine.map((t) => `${DAYS[t.tag]} ${t.zeit}`).join(', ') || 'kein Termin');
   if (student.art !== 'plattform') {
-    times.append(el('span', 'sc-times-meta', ` · ${student.dauer} Min · ${formatEuro(priceFor(student.dauer))}`));
+    times.append(el('span', 'sc-times-meta', ` · ${student.dauer} Min · ${formatEuro(studentPrice(student, student.dauer))}`));
   }
 
   const tags = el('div', 'sc-tags');
@@ -3982,9 +4312,9 @@ function renderArchive() {
 function renderHolidays() {
   holidayNotice.hidden = holidayFailed.length === 0;
   holidayNotice.textContent = 'Die Ferien konnten gerade nicht aus dem Internet geladen werden. Du siehst den zuletzt gespeicherten Stand.';
+  renderFerienNotes(document.getElementById('holiday-ferien-notes'));
   viewButtons.forEach((btn) => btn.classList.toggle('active', btn.dataset.view === holidayView));
   rowsView.hidden = holidayView !== 'rows';
-  document.querySelector('.holiday-toolbar .legend').hidden = holidayView !== 'rows';
   calendarView.hidden = holidayView !== 'calendar';
   if (holidayView === 'rows') {
     renderTimeline();
@@ -4074,13 +4404,12 @@ function renderTimeline() {
         if (to <= start || from >= end) return;
         const visibleFrom = from < start ? start : from;
         const visibleTo = to > end ? end : to;
-        const status = holidayStatus(student, holiday);
-        const relevant = hasLessonIn(student, holiday);
-        const bar = el('button', relevant ? `tl-bar status-${status}` : 'tl-bar tl-irrelevant');
+        const bar = el('button', 'tl-bar status-weiter');
         bar.style.setProperty('--c', student.farbe);
         bar.style.left = `${percent(visibleFrom)}%`;
         bar.style.width = `${percent(visibleTo) - percent(visibleFrom)}%`;
-        bar.title = `${holiday.name}: ${longDate(from)} bis ${longDate(addDays(to, -1))}${relevant ? '' : ', keine Stunde betroffen'}`;
+        const note = ferienNoteText(student, holiday);
+        bar.title = `${holiday.name}: ${longDate(from)} bis ${longDate(addDays(to, -1))}${note ? `\n${note}` : ''}`;
         bar.setAttribute('aria-label', `${fullName(student)}, ${bar.title}`);
         if (selected && selected.studentId === student.id && selected.key === holidayKey(holiday)) {
           bar.classList.add('selected');
@@ -4123,16 +4452,33 @@ function renderDetail() {
   detailTitle.replaceChildren(`${holiday.name} `, el('em', null, regionName(student)));
   detailDates.textContent = `${longDate(from)} bis ${longDate(to)}${lastLesson ? ` · letzte Stunde vorher: ${longDate(lastLesson)}` : ''}`;
 
-  const status = holidayStatus(student, holiday);
-  const relevant = hasLessonIn(student, holiday);
-  if (!relevant) detailDates.textContent = `${longDate(from)} bis ${longDate(to)} · keine Stunde betroffen, du musst nichts entscheiden`;
-  detailButtons.forEach((btn) => {
-    btn.classList.toggle('chosen', btn.dataset.status === status);
-    btn.hidden = !relevant;
-  });
+  detailDates.textContent = `${longDate(from)} bis ${longDate(to)}`;
+  const key = holidayKey(holiday);
+  let noteInput = document.getElementById('detail-note');
+  if (!noteInput) {
+    noteInput = el('input', 'fn-input detail-note');
+    noteInput.id = 'detail-note';
+    noteInput.type = 'text';
+    noteInput.placeholder = 'Notiz zu diesen Ferien';
+    document.querySelector('.detail-actions').prepend(noteInput);
+    noteInput.addEventListener('change', async () => {
+      const current = selectedInfo();
+      if (!current) return;
+      const saved = await saveFerienNote(current.student.id, holidayKey(current.holiday), noteInput.value);
+      if (saved) {
+        renderTimeline();
+        renderFerienNotes(document.getElementById('holiday-ferien-notes'));
+      }
+    });
+    noteInput.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') noteInput.blur();
+    });
+  }
+  noteInput.value = ferienNoteText(student, holiday);
+  noteInput.dataset.key = key;
 
   const others = sameRegion(student);
-  detailAllRow.hidden = others.length === 0 || !relevant;
+  detailAllRow.hidden = true;
   detailAllLabel.textContent = `Für alle aus ${regionName(student)} übernehmen (${others.map((s) => s.vorname).join(', ')})`;
 }
 
@@ -4366,10 +4712,38 @@ settingsForm.addEventListener('submit', async (event) => {
   event.preventDefault();
   const rate = Number(settingsForm.elements.hourlyRate.value);
   if (!Number.isFinite(rate) || rate < 0) return;
+  const satz = Number(settingsForm.elements.plattformSatz.value);
+  if (!Number.isFinite(satz) || satz < 0) return;
+
+  const oldRate = data.settings.hourlyRate;
+  const affected = data.students.filter((s) => !s.archiviert && s.art !== 'plattform' && !(Number(s.stundensatz) > 0));
+  let keepOld = false;
+  if (rate !== oldRate && affected.length > 0) {
+    const choice = await openDialog({
+      kicker: 'Neuer Stundensatz',
+      text: `Sollen deine bisherigen Privatschüler (${affected.map((s) => s.vorname).join(', ')}) weiter ${formatEuro(oldRate)} zahlen? Dann gilt ${formatEuro(rate)} nur für neue Schüler.`,
+      cancelValue: 'abbrechen',
+      buttons: [
+        { label: 'Abbrechen', value: 'abbrechen' },
+        { label: 'Für alle ändern', value: 'alle' },
+        { label: 'Nur für neue Schüler', value: 'neu', className: 'btn-primary' },
+      ],
+    });
+    if (choice === 'abbrechen') return;
+    keepOld = choice === 'neu';
+  }
 
   const saved = await persist(() => {
+    if (keepOld) {
+      affected.forEach((s) => {
+        const target = data.students.find((t) => t.id === s.id);
+        target.stundensatz = oldRate;
+      });
+    }
     data.settings.hourlyRate = rate;
+    data.settings.plattformSatz = satz;
   });
+  renderOverview();
 
   if (saved) {
     settingsSaved.hidden = false;
@@ -4550,6 +4924,8 @@ taskAttach.addEventListener('click', async () => {
     const dropped = files.slice(free);
     dropped.forEach((f) => window.api.deleteFile(f.file));
     taskFiles = [...taskFiles, ...kept];
+    const titleInput = taskForm.elements.titel;
+    if (!titleInput.value.trim() && kept[0]) titleInput.value = kept[0].name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ');
     taskFilesAdded = [...taskFilesAdded, ...kept.map((f) => f.file)];
     renderTaskFile();
     if (dropped.length > 0) {
@@ -4619,7 +4995,12 @@ taskForm.addEventListener('submit', async (event) => {
       Object.assign(existing, values);
       delete existing.datei;
     }
-    else data.aufgaben.push({ id: crypto.randomUUID(), ...values, angelegt: new Date().toISOString() });
+    else {
+      const entry = { id: crypto.randomUUID(), ...values, angelegt: new Date().toISOString() };
+      if (taskView === 'archiv') entry.hausaufgabe = true;
+      if (taskView === 'merkblatt') entry.merkblatt = true;
+      data.aufgaben.push(entry);
+    }
   });
   if (saved) {
     taskFilesRemoved.forEach((file) => window.api.deleteFile(file));
@@ -4762,7 +5143,7 @@ detailButtons.forEach((btn) => {
     const { student, holiday } = info;
     const clicked = btn.dataset.status;
     const newStatus = holidayStatus(student, holiday) === clicked ? null : clicked;
-    const ids = [student.id, ...(detailAll.checked ? sameRegion(student).map((s) => s.id) : [])];
+    const ids = [student.id];
 
     const saved = await setHolidayStatus(ids, holidayKey(holiday), newStatus);
     if (saved) {
@@ -4774,7 +5155,7 @@ detailButtons.forEach((btn) => {
 
 setInterval(() => {
   checkHomeworkReminders();
-  if (currentPage === 'overview' && !todoList.contains(document.activeElement)) openOverview();
+  if (currentPage === 'overview' && !todoList.contains(document.activeElement) && !document.getElementById('ov-ferien-notes').contains(document.activeElement)) openOverview();
   else publishSummary();
 }, 30000);
 
