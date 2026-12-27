@@ -4417,3 +4417,43 @@ textarea {
 #ov-ferien-notes .fn-row {
   grid-template-columns: 110px minmax(0, 1fr);
 }
+
+.absence-form {
+  width: min(680px, calc(100vw - 48px));
+}
+
+.absence-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.absence-list .btn.active {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: #FFFFFF;
+}
+
+.absence-dates {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.absence-rows {
+  display: grid;
+  gap: 8px;
+  max-height: 46vh;
+  overflow: auto;
+}
+
+.absence-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+}
+
+.absence-switch .btn {
+  white-space: nowrap;
+}

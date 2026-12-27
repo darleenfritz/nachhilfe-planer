@@ -117,6 +117,7 @@
           <div class="toolbar-actions">
             <button class="btn btn-small" id="extra-toggle">+ Zusatzstunde</button>
             <button class="btn btn-small" id="block-toggle">Zeiten blockieren</button>
+            <button class="btn btn-small" id="absence-toggle">Abwesenheit</button>
           </div>
         </div>
 
@@ -757,6 +758,29 @@
         </div>
       </section>
     </main>
+  </div>
+
+  <div class="task-modal" id="absence-modal" hidden>
+    <div class="task-form absence-form">
+      <div class="task-form-title">Abwesenheit</div>
+      <div class="absence-list" id="absence-list"></div>
+      <div class="absence-dates">
+        <label class="field">
+          <span class="label">Von</span>
+          <input type="date" id="absence-from">
+        </label>
+        <label class="field">
+          <span class="label">Bis</span>
+          <input type="date" id="absence-to">
+        </label>
+      </div>
+      <div class="absence-rows" id="absence-rows"></div>
+      <div class="todo-actions">
+        <button type="button" class="btn btn-small btn-primary" id="absence-save">Speichern</button>
+        <button type="button" class="btn btn-small" id="absence-close">Schließen</button>
+        <button type="button" class="btn btn-small btn-archive" id="absence-delete" hidden>Löschen</button>
+      </div>
+    </div>
   </div>
 
   <div class="dialog-backdrop" id="dialog" hidden>

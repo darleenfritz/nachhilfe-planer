@@ -564,8 +564,18 @@ function holidayOn(student, date) {
   return (studentHolidays(student) || []).find((h) => h.start <= key && key <= h.end) || null;
 }
 
-function isPausedOn() {
-  return false;
+function abwesenheiten() {
+  return data.abwesenheiten || [];
+}
+
+function absenceKind(student, date) {
+  const key = dayKey(date);
+  const found = abwesenheiten().find((a) => a.von <= key && key <= a.bis && a.wahl && ['vertretung', 'ausfall'].includes(a.wahl[student.id]));
+  return found ? found.wahl[student.id] : null;
+}
+
+function isPausedOn(student, date) {
+  return Boolean(absenceKind(student, date));
 }
 
 const FERIEN_NOTES_DAYS = 42;
@@ -853,11 +863,11 @@ function nachholEvents(student) {
   const startKeys = [createdKey, data.stundenAb || dayKey(today)].sort();
   const first = parseDay(startKeys[1]);
   for (let day = first; day <= today; day = addDays(day, 1)) {
-    if (!isPausedOn(student, day)) continue;
+    if (absenceKind(student, day) !== 'ausfall') continue;
     const datum = dayKey(day);
     student.termine
       .filter((t) => t.tag === day.getDay() && !movedTo(student.id, datum, t.zeit) && !findRecord(student.id, datum, t.zeit))
-      .forEach(() => events.push({ datum, delta: 1, text: 'Stunde in pausierten Ferien' }));
+      .forEach(() => events.push({ datum, delta: 1, text: 'fällt aus, ich war abwesend' }));
   }
 
   nachholKorrekturen()
@@ -2094,7 +2104,7 @@ function renderToday(summary) {
   }
 
   const freeNodes = [summary.free];
-  if (summary.paused.length > 0) freeNodes.push(el('span', 'hand today-paused', `${summary.paused.join(', ')} pausiert`));
+  if (summary.paused.length > 0) freeNodes.push(el('span', 'hand today-paused', `${summary.paused.join(', ')} heute nicht bei dir`));
   todayFree.replaceChildren(...freeNodes);
 
   renderPlattformTile();
@@ -2281,7 +2291,7 @@ function weekLessons() {
         const moved = movedTo(student.id, lesson.datum, lesson.zeit);
         if (isPausedOn(student, date)) {
           lesson.kind = 'paused';
-          lesson.note = 'pausiert';
+          lesson.note = absenceKind(student, date) === 'vertretung' ? 'Vertretung' : 'fällt aus';
         } else if (moved) {
           lesson.kind = 'moved';
           lesson.movedTo = moved;
@@ -4940,9 +4950,136 @@ taskModal.addEventListener('mousedown', (event) => {
   if (event.target === taskModal) document.getElementById('task-cancel').click();
 });
 
+const absenceModal = document.getElementById('absence-modal');
+const absenceFrom = document.getElementById('absence-from');
+const absenceTo = document.getElementById('absence-to');
+const absenceDelete = document.getElementById('absence-delete');
+const ABSENCE_KINDS = [['selbst', 'mache ich selbst'], ['vertretung', 'Vertretung'], ['ausfall', 'fällt aus']];
+let absenceEditing = null;
+let absenceChoice = {};
+
+function absenceRange(a) {
+  const from = parseDay(a.von);
+  const to = parseDay(a.bis);
+  return `${from.getDate()}.${from.getMonth() + 1}. bis ${to.getDate()}.${to.getMonth() + 1}.${to.getFullYear()}`;
+}
+
+function upcomingAbsences() {
+  const todayKey = dayKey(startOfDay(new Date()));
+  return abwesenheiten().filter((a) => a.bis >= todayKey).sort((a, b) => a.von.localeCompare(b.von));
+}
+
+function loadAbsence(absence) {
+  absenceEditing = absence ? absence.id : null;
+  absenceChoice = absence ? { ...absence.wahl } : {};
+  absenceFrom.value = absence ? absence.von : '';
+  absenceTo.value = absence ? absence.bis : '';
+  absenceDelete.hidden = !absence;
+  renderAbsence();
+}
+
+function renderAbsence() {
+  const list = document.getElementById('absence-list');
+  const saved = upcomingAbsences();
+  const chips = saved.map((a) => {
+    const chip = el('button', `btn btn-small${a.id === absenceEditing ? ' active' : ''}`, absenceRange(a));
+    chip.type = 'button';
+    chip.addEventListener('click', () => loadAbsence(a));
+    return chip;
+  });
+  if (saved.length > 0) {
+    const fresh = el('button', `btn btn-small${absenceEditing ? '' : ' active'}`, '+ Neue');
+    fresh.type = 'button';
+    fresh.addEventListener('click', () => loadAbsence(null));
+    chips.push(fresh);
+  }
+  list.replaceChildren(...chips);
+  list.hidden = saved.length === 0;
+
+  const students = activeStudents()
+    .filter((s) => s.termine.length > 0)
+    .sort((a, b) => (a.art === b.art ? 0 : a.art === 'privat' ? -1 : 1) || byFirstName(a, b));
+  document.getElementById('absence-rows').replaceChildren(...students.map((student) => {
+    const row = el('div', 'absence-row');
+    const who = el('div', 'absence-who');
+    const name = el('div', 'fn-name');
+    const dot = el('span', 'fn-dot');
+    dot.style.background = student.farbe;
+    name.append(dot, student.vorname);
+    who.append(name, el('div', 'fn-dates', student.art === 'plattform' ? 'Plattform' : 'Privat'));
+    const current = absenceChoice[student.id] || 'selbst';
+    const switcher = el('div', 'view-switch absence-switch');
+    ABSENCE_KINDS.forEach(([kind, label]) => {
+      const btn = el('button', `btn btn-small${kind === current ? ' active' : ''}`, label);
+      btn.type = 'button';
+      btn.addEventListener('click', () => {
+        if (kind === 'selbst') delete absenceChoice[student.id];
+        else absenceChoice[student.id] = kind;
+        renderAbsence();
+      });
+      switcher.append(btn);
+    });
+    row.append(who, switcher);
+    return row;
+  }));
+}
+
+function openAbsence() {
+  loadAbsence(upcomingAbsences()[0] || null);
+  absenceModal.hidden = false;
+}
+
+function closeAbsence() {
+  absenceModal.hidden = true;
+}
+
+document.getElementById('absence-toggle').addEventListener('click', openAbsence);
+document.getElementById('absence-close').addEventListener('click', closeAbsence);
+absenceModal.addEventListener('click', (event) => {
+  if (event.target === absenceModal) closeAbsence();
+});
+
+document.getElementById('absence-save').addEventListener('click', async () => {
+  const von = absenceFrom.value;
+  const bis = absenceTo.value;
+  if (!von || !bis) {
+    showAlert('Bitte gib an, von wann bis wann du weg bist.');
+    return;
+  }
+  if (bis < von) {
+    showAlert('Das Ende liegt vor dem Anfang.');
+    return;
+  }
+  const wahl = { ...absenceChoice };
+  const saved = await persist(() => {
+    data.abwesenheiten = abwesenheiten();
+    const existing = data.abwesenheiten.find((a) => a.id === absenceEditing);
+    if (existing) Object.assign(existing, { von, bis, wahl });
+    else data.abwesenheiten.push({ id: crypto.randomUUID(), von, bis, wahl });
+  });
+  if (saved) {
+    closeAbsence();
+    renderSchedule();
+  }
+});
+
+absenceDelete.addEventListener('click', async () => {
+  const absence = abwesenheiten().find((a) => a.id === absenceEditing);
+  if (!absence) return;
+  if (!(await askConfirm(`Abwesenheit ${absenceRange(absence)} löschen? Alle Stunden in der Zeit gelten dann wieder normal.`, 'Löschen'))) return;
+  const saved = await persist(() => {
+    data.abwesenheiten = abwesenheiten().filter((a) => a.id !== absence.id);
+  });
+  if (saved) {
+    closeAbsence();
+    renderSchedule();
+  }
+});
+
 document.addEventListener('keydown', (event) => {
   if (event.key !== 'Escape' || !dialog.hidden) return;
-  if (!themeModal.hidden) closeThemeManager();
+  if (!absenceModal.hidden) closeAbsence();
+  else if (!themeModal.hidden) closeThemeManager();
   else if (!taskModal.hidden) document.getElementById('task-cancel').click();
 });
 
