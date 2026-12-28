@@ -1,10 +1,8 @@
 const path = require('path');
 const fs = require('fs');
 const { execFile } = require('child_process');
-const { app, BrowserWindow, Tray, Menu, nativeImage, screen, ipcMain, dialog, shell, Notification } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, Notification } = require('electron');
 
-const POPOVER_WIDTH = 380;
-const POPOVER_HEIGHT = 560;
 const HOLIDAY_API = 'https://openholidaysapi.org/SchoolHolidays';
 const PUBLIC_HOLIDAY_API = 'https://openholidaysapi.org/PublicHolidays';
 const ONE_DAY = 24 * 60 * 60 * 1000;
@@ -13,8 +11,6 @@ const KEEP_BACKUPS = 60;
 const BACKUP_PATTERN = /^daten-\d{4}-\d{2}-\d{2}\.json$/;
 
 let mainWindow = null;
-let popover = null;
-let tray = null;
 let quitting = false;
 let lastSummary = null;
 
@@ -268,7 +264,6 @@ function createMainWindow() {
     if (quitting) return;
     event.preventDefault();
     mainWindow.hide();
-    if (process.platform === 'darwin') app.dock.hide();
   });
 
   mainWindow.on('closed', () => {
@@ -281,78 +276,18 @@ function openMainWindow() {
   if (process.platform === 'darwin') app.dock.show();
   mainWindow.show();
   mainWindow.focus();
-  if (popover && popover.isVisible()) popover.hide();
 }
 
 function updateSummary(summary) {
   lastSummary = summary;
-  if (tray) tray.setTitle(summary.count > 0 ? ` ${summary.count}` : '');
-  if (popover) popover.webContents.send('summary', summary);
-}
-
-function createPopover() {
-  popover = new BrowserWindow({
-    width: POPOVER_WIDTH,
-    height: POPOVER_HEIGHT,
-    show: false,
-    frame: false,
-    resizable: false,
-    movable: false,
-    fullscreenable: false,
-    skipTaskbar: true,
-    transparent: true,
-    vibrancy: 'popover',
-    visualEffectState: 'active',
-    webPreferences: {
-      preload: path.join(__dirname, 'preload.js'),
-    },
-  });
-
-  popover.loadFile('popover.html');
-  popover.on('blur', () => popover.hide());
-}
-
-function togglePopover() {
-  if (popover.isVisible()) {
-    popover.hide();
-    return;
-  }
-
-  const trayBounds = tray.getBounds();
-  const area = screen.getDisplayNearestPoint({ x: trayBounds.x, y: trayBounds.y }).workArea;
-  let x = Math.round(trayBounds.x + trayBounds.width / 2 - POPOVER_WIDTH / 2);
-  x = Math.max(area.x + 8, Math.min(area.x + area.width - POPOVER_WIDTH - 8, x));
-  const y = Math.round(trayBounds.y + trayBounds.height + 6);
-
-  popover.setPosition(x, y, false);
-  popover.show();
-  popover.focus();
+  if (process.platform === 'darwin') app.dock.setBadge(summary.count > 0 ? String(summary.count) : '');
 }
 
 app.whenReady().then(() => {
-  createPopover();
-
-  const trayIcon = nativeImage.createFromPath(path.join(__dirname, 'trayTemplate.png'));
-  trayIcon.setTemplateImage(true);
-  tray = new Tray(trayIcon);
-  tray.setToolTip('Nachhilfe');
-  tray.on('click', togglePopover);
-  tray.on('right-click', () => {
-    tray.popUpContextMenu(Menu.buildFromTemplate([
-      { label: 'App öffnen', click: openMainWindow },
-      { type: 'separator' },
-      { label: 'Beenden', click: () => app.quit() },
-    ]));
-  });
-
   createMainWindow();
 
   const openedAtLogin = app.getLoginItemSettings().wasOpenedAtLogin;
-  if (openedAtLogin) {
-    if (process.platform === 'darwin') app.dock.hide();
-  } else {
-    mainWindow.once('ready-to-show', openMainWindow);
-  }
+  if (!openedAtLogin) mainWindow.once('ready-to-show', openMainWindow);
 });
 
 app.whenReady().then(() => {

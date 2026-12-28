@@ -6,3 +6,4 @@ anhaenge/
 Nachhilfe-Backup/
 *.zip
 .renderer-backup-*
+.main-backup-*
