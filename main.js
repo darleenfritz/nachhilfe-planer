@@ -210,13 +210,30 @@ async function pickFiles() {
     properties: ['openFile', 'multiSelections'],
   });
   if (result.canceled) return [];
+  return copyAttachments(result.filePaths);
+}
+
+function copyAttachments(sources) {
   fs.mkdirSync(attachDir(), { recursive: true });
-  return result.filePaths.map((source) => {
+  return sources.map((source) => {
     const name = path.basename(source);
     const file = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}-${name}`;
     fs.copyFileSync(source, attachPath(file));
     return { name, file };
   });
+}
+
+function importFiles(sources) {
+  const files = (Array.isArray(sources) ? sources : [])
+    .filter((source) => typeof source === 'string' && path.isAbsolute(source))
+    .filter((source) => {
+      try {
+        return fs.statSync(source).isFile();
+      } catch {
+        return false;
+      }
+    });
+  return copyAttachments(files);
 }
 
 function deleteFile(file) {
@@ -355,6 +372,7 @@ function notify(title, body) {
 ipcMain.handle('notify', (event, { title, body }) => notify(title, body));
 ipcMain.handle('get-summary', () => lastSummary);
 ipcMain.handle('pick-files', () => pickFiles());
+ipcMain.handle('import-files', (event, sources) => importFiles(sources));
 ipcMain.handle('open-file', (event, file) => shell.openPath(attachPath(file)));
 ipcMain.handle('delete-file', (event, file) => deleteFile(file));
 ipcMain.handle('open-link', (event, url) => openLink(url));

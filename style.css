@@ -4457,3 +4457,24 @@ textarea {
 .absence-switch .btn {
   white-space: nowrap;
 }
+
+#page-tasks {
+  position: relative;
+}
+
+#page-tasks.drop-active::after {
+  content: 'Hier loslassen';
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px dashed var(--ink);
+  border-radius: 18px;
+  background: rgba(244, 242, 238, 0.88);
+  color: var(--ink);
+  font-size: 22px;
+  font-weight: 750;
+  pointer-events: none;
+}

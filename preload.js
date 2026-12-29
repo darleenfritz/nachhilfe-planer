@@ -1,4 +1,4 @@
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 contextBridge.exposeInMainWorld('api', {
   openMainWindow: () => ipcRenderer.send('open-main-window'),
@@ -11,6 +11,7 @@ contextBridge.exposeInMainWorld('api', {
   getSummary: () => ipcRenderer.invoke('get-summary'),
   onSummary: (callback) => ipcRenderer.on('summary', (event, summary) => callback(summary)),
   pickFiles: () => ipcRenderer.invoke('pick-files'),
+  importDropped: (files) => ipcRenderer.invoke('import-files', Array.from(files).map((file) => webUtils.getPathForFile(file))),
   openFile: (file) => ipcRenderer.invoke('open-file', file),
   deleteFile: (file) => ipcRenderer.invoke('delete-file', file),
   openLink: (url) => ipcRenderer.invoke('open-link', url),

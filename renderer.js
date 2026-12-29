@@ -2108,10 +2108,16 @@ function renderToday(summary) {
   todayFree.replaceChildren(...freeNodes);
 
   renderPlattformTile();
-  tileMoney.textContent = formatEuro(summary.unpaidCents / 100);
-  tileMoneyMeta.textContent = summary.unpaidCents === 0
-    ? 'Alles bezahlt.'
-    : `${summary.unpaidNames.join(', ')}${summary.unsentCents > 0 ? ` · davon ${formatEuro(summary.unsentCents / 100)} noch nicht verschickt` : ''}`;
+  const monthKey = dayKey(new Date()).slice(0, 7);
+  const privatRecords = stunden().filter((rec) => {
+    if (!rec.datum.startsWith(monthKey) || !(Number(rec.preis) > 0)) return false;
+    const student = data.students.find((s) => s.id === rec.studentId);
+    return rec.art === 'privat' || (student && student.art === 'privat');
+  });
+  const privatSum = privatRecords.reduce((sum, rec) => sum + Number(rec.preis), 0);
+  document.getElementById('tile-money-kicker').textContent = `Privat im ${new Date().toLocaleDateString('de-DE', { month: 'long' })}`;
+  tileMoney.textContent = formatEuro(privatSum);
+  tileMoneyMeta.textContent = privatRecords.length === 1 ? '1 Stunde bisher' : `${privatRecords.length} Stunden bisher`;
 
   tileNachhol.hidden = !activeStudents().some((s) => s.art === 'plattform');
   tileNachholList.replaceChildren(...(summary.nachhol.length === 0
@@ -4925,22 +4931,70 @@ tagEntry.addEventListener('change', () => {
 
 document.getElementById('tag-input').addEventListener('click', () => tagEntry.focus());
 
+function addTaskFiles(files) {
+  const free = MAX_TASK_FILES - taskFiles.length;
+  const kept = files.slice(0, free);
+  const dropped = files.slice(free);
+  dropped.forEach((f) => window.api.deleteFile(f.file));
+  taskFiles = [...taskFiles, ...kept];
+  const titleInput = taskForm.elements.titel;
+  if (!titleInput.value.trim() && kept[0]) titleInput.value = kept[0].name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ');
+  taskFilesAdded = [...taskFilesAdded, ...kept.map((f) => f.file)];
+  renderTaskFile();
+  if (dropped.length > 0) {
+    showAlert(`Pro Aufgabe gehen höchstens ${MAX_TASK_FILES} Dateien. ${dropped.length === 1 ? '1 Datei wurde' : `${dropped.length} Dateien wurden`} nicht angehängt.`);
+  }
+}
+
+const tasksPage = document.getElementById('page-tasks');
+let dragDepth = 0;
+
+function hasFiles(event) {
+  return Boolean(event.dataTransfer) && Array.from(event.dataTransfer.types || []).includes('Files');
+}
+
+document.addEventListener('dragover', (event) => {
+  if (hasFiles(event)) event.preventDefault();
+});
+
+document.addEventListener('drop', (event) => {
+  if (hasFiles(event)) event.preventDefault();
+});
+
+tasksPage.addEventListener('dragenter', (event) => {
+  if (!hasFiles(event)) return;
+  dragDepth += 1;
+  tasksPage.classList.add('drop-active');
+});
+
+tasksPage.addEventListener('dragleave', (event) => {
+  if (!hasFiles(event)) return;
+  dragDepth = Math.max(0, dragDepth - 1);
+  if (dragDepth === 0) tasksPage.classList.remove('drop-active');
+});
+
+tasksPage.addEventListener('drop', async (event) => {
+  if (!hasFiles(event)) return;
+  event.preventDefault();
+  dragDepth = 0;
+  tasksPage.classList.remove('drop-active');
+  const dropped = event.dataTransfer.files;
+  if (!dropped || dropped.length === 0) return;
+  try {
+    const files = await window.api.importDropped(dropped);
+    if (files.length === 0) return;
+    if (!taskFormOpen) openTaskForm();
+    addTaskFiles(files);
+  } catch (error) {
+    showAlert(`Die Datei konnte nicht übernommen werden: ${error.message}`);
+  }
+});
+
 taskAttach.addEventListener('click', async () => {
   try {
     const files = await window.api.pickFiles();
     if (files.length === 0) return;
-    const free = MAX_TASK_FILES - taskFiles.length;
-    const kept = files.slice(0, free);
-    const dropped = files.slice(free);
-    dropped.forEach((f) => window.api.deleteFile(f.file));
-    taskFiles = [...taskFiles, ...kept];
-    const titleInput = taskForm.elements.titel;
-    if (!titleInput.value.trim() && kept[0]) titleInput.value = kept[0].name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ');
-    taskFilesAdded = [...taskFilesAdded, ...kept.map((f) => f.file)];
-    renderTaskFile();
-    if (dropped.length > 0) {
-      showAlert(`Pro Aufgabe gehen höchstens ${MAX_TASK_FILES} Dateien. ${dropped.length === 1 ? '1 Datei wurde' : `${dropped.length} Dateien wurden`} nicht angehängt.`);
-    }
+    addTaskFiles(files);
   } catch (error) {
     showAlert(`Die Datei konnte nicht angehängt werden: ${error.message}`);
   }
