@@ -113,6 +113,7 @@
           <div class="view-switch">
             <button class="btn btn-small active" data-mode="normal">Normale Woche</button>
             <button class="btn btn-small" data-mode="real">Echte Woche</button>
+            <button class="btn btn-small" data-mode="year">Jahr</button>
           </div>
           <div class="toolbar-actions">
             <button class="btn btn-small" id="extra-toggle">+ Zusatzstunde</button>
@@ -199,6 +200,11 @@
             <button class="btn btn-primary free-copy" id="free-copy">Kopieren</button>
             <div class="student-meta" id="free-note">nur Zeiten ab 45 Minuten</div>
           </aside>
+        </div>
+
+        <div class="year-layout" id="year-view" hidden>
+          <div class="year-months" id="year-months"></div>
+          <aside class="year-legend" id="year-legend"></aside>
         </div>
       </section>
 

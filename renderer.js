@@ -845,7 +845,7 @@ function nachholEvents(student) {
   const createdKey = student.angelegt ? dayKey(new Date(student.angelegt)) : '0000-00-00';
 
   stunden()
-    .filter((r) => r.studentId === student.id && r.status === 'ausgefallen' && r.datum >= createdKey)
+    .filter((r) => r.studentId === student.id && r.status === 'ausgefallen' && r.abgesagtVon !== 'nichtErschienen' && r.datum >= createdKey)
     .forEach((r) => {
       const sonder = sonderAt(student.id, r.datum, r.zeit);
       if (!sonder) events.push({ datum: r.datum, delta: 1, text: cancelText(r) });
@@ -2200,10 +2200,14 @@ function renderPlattformTile() {
   tile.hidden = students.length === 0;
   if (students.length === 0) return;
   const count = students.reduce((sum, s) => sum + lessonLog(s, 'monat').filter((e) => e.kind === 'da').length, 0);
+  const monthKey = dayKey(new Date()).slice(0, 7);
+  const ids = new Set(students.map((s) => s.id));
+  const noShows = stunden().filter((rec) => ids.has(rec.studentId) && rec.datum.startsWith(monthKey) && rec.abgesagtVon === 'nichtErschienen').length;
   const today = new Date();
   document.getElementById('tile-plattform-kicker').textContent = `Plattform im ${today.toLocaleDateString('de-DE', { month: 'long' })}`;
-  document.getElementById('tile-plattform-value').textContent = formatEuro(count * plattformSatz());
-  document.getElementById('tile-plattform-meta').textContent = count === 1 ? '1 Einheit bisher' : `${count} Einheiten bisher`;
+  document.getElementById('tile-plattform-value').textContent = formatEuro((count + noShows / 2) * plattformSatz());
+  const unitText = count === 1 ? '1 Einheit bisher' : `${count} Einheiten bisher`;
+  document.getElementById('tile-plattform-meta').textContent = noShows > 0 ? `${unitText}, ${noShows} nicht erschienen` : unitText;
 }
 
 function renderOverview() {
@@ -2709,9 +2713,7 @@ function renderLessonDetail(lessons) {
       const last = isLastInMonth(student, date);
       buttons.push(lessonActionButton('Ausgefallen: Schüler', '', () => saveLesson(lesson, { status: 'ausgefallen', dauer: lesson.dauer, abgesagtVon: 'schueler', letzteImMonat: last })));
       buttons.push(lessonActionButton('Ausgefallen: ich', '', () => saveLesson(lesson, { status: 'ausgefallen', dauer: lesson.dauer, abgesagtVon: 'ich', letzteImMonat: last })));
-      if (isPrivat) {
-        buttons.push(lessonActionButton('Nicht erschienen', '', () => saveLesson(lesson, { status: 'ausgefallen', dauer: lesson.dauer, abgesagtVon: 'nichtErschienen', letzteImMonat: last })));
-      }
+      buttons.push(lessonActionButton('Nicht erschienen', '', () => saveLesson(lesson, { status: 'ausgefallen', dauer: lesson.dauer, abgesagtVon: 'nichtErschienen', letzteImMonat: last })));
       if (!lesson.sonder) {
         const moveBtn = el('button', 'btn btn-small', 'Verschieben');
         moveBtn.addEventListener('click', () => {
@@ -2836,7 +2838,119 @@ function renderExtraForm() {
   }
 }
 
+function yearDayCell(date, todayKey) {
+  const key = dayKey(date);
+  const weekday = date.getDay();
+  const cell = el('button', 'yd');
+  cell.type = 'button';
+  if (weekday === 0 || weekday === 6) cell.classList.add('weekend');
+  if (key === todayKey) cell.classList.add('today');
+  cell.append(el('span', 'yd-num', String(date.getDate())));
+
+  const occs = occurrencesOn(date).sort((a, b) => a.start - b.start);
+  if (occs.length > 0) {
+    const dots = el('div', 'yd-dots');
+    occs.forEach((occ) => {
+      const record = findRecord(occ.student.id, occ.datum, occ.zeit);
+      const dot = el('span', record && record.status === 'ausgefallen' ? 'yd-dot cancelled' : 'yd-dot');
+      dot.style.setProperty('--c', occ.student.farbe);
+      dots.append(dot);
+    });
+    cell.append(dots);
+  }
+
+  examsOn(key).forEach((exam) => {
+    const chip = examChip(exam);
+    chip.classList.add('yd-exam');
+    chip.addEventListener('click', (event) => event.stopPropagation());
+    cell.append(chip);
+  });
+
+  activeStudents()
+    .filter((s) => s.geburtstag && s.geburtstag.slice(5) === key.slice(5))
+    .forEach((s) => cell.append(el('span', 'yd-birthday', `🎂 ${s.vorname}`)));
+
+  const names = feiertageOn(key);
+  if (names.length > 0) {
+    const holiday = el('span', 'yd-feiertag', names.join(', '));
+    holiday.title = names.join(', ');
+    cell.append(holiday);
+  }
+
+  const ferien = activeStudents().map((student) => ({ student, ferien: holidayOn(student, date) })).filter((x) => x.ferien);
+  if (ferien.length > 0) {
+    const step = 100 / ferien.length;
+    const bar = el('span', 'yd-bar');
+    bar.style.background = `linear-gradient(90deg, ${ferien.map((x, i) => `${x.student.farbe} ${i * step}% ${(i + 1) * step}%`).join(', ')})`;
+    cell.append(bar);
+  }
+
+  const tips = [
+    ...occs.map((o) => `${formatTime(o.start)} ${o.student.vorname}`),
+    ...ferien.map((x) => `${x.student.vorname}: ${x.ferien.name}`),
+  ];
+  cell.title = `${DAYS[weekday]}, ${date.getDate()}. ${monthName(date)}${tips.length ? `\n${tips.join('\n')}` : ''}`;
+  cell.addEventListener('click', () => {
+    scheduleMode = 'real';
+    weekStart = mondayOf(date);
+    selectedLesson = null;
+    renderSchedule();
+    document.getElementById('page-schedule').scrollIntoView({ block: 'start' });
+  });
+  return cell;
+}
+
+function renderYear() {
+  const today = startOfDay(new Date());
+  const todayKey = dayKey(today);
+  const months = [];
+  for (let i = 0; i < 12; i += 1) {
+    const first = new Date(today.getFullYear(), today.getMonth() + i, 1);
+    const card = el('div', 'year-month');
+    card.append(el('h2', 'year-month-title', `${monthName(first)} ${first.getFullYear()}`));
+    const grid = el('div', 'year-grid');
+    ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'].forEach((d) => grid.append(el('div', 'yd-head', d)));
+    const offset = (first.getDay() + 6) % 7;
+    for (let k = 0; k < offset; k += 1) grid.append(el('div', 'yd empty'));
+    const days = new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate();
+    for (let d = 1; d <= days; d += 1) grid.append(yearDayCell(new Date(first.getFullYear(), first.getMonth(), d), todayKey));
+    card.append(grid);
+    months.push(card);
+  }
+  document.getElementById('year-months').replaceChildren(...months);
+
+  const legend = [el('div', 'year-legend-title', 'Schüler')];
+  [['privat', 'Privat'], ['plattform', 'Plattform']].forEach(([art, label]) => {
+    const group = activeStudents().filter((s) => s.art === art);
+    if (group.length === 0) return;
+    legend.push(el('div', 'year-legend-group', label));
+    group.forEach((s) => {
+      const row = el('div', 'year-legend-row');
+      const dot = el('span', 'yd-dot big');
+      dot.style.setProperty('--c', s.farbe);
+      row.append(dot, s.vorname);
+      legend.push(row);
+    });
+  });
+  document.getElementById('year-legend').replaceChildren(...legend);
+}
+
 function renderSchedule() {
+  const isYear = scheduleMode === 'year';
+  document.querySelector('#page-schedule .range-nav').hidden = isYear;
+  document.querySelector('#page-schedule .schedule-layout').hidden = isYear;
+  document.getElementById('year-view').hidden = !isYear;
+  if (isYear) {
+    editingBlocks = false;
+    eyebrow.textContent = 'Die nächsten 12 Monate';
+    modeButtons.forEach((btn) => btn.classList.toggle('active', btn.dataset.mode === scheduleMode));
+    blockToggle.classList.remove('active');
+    blockToggle.textContent = 'Zeiten blockieren';
+    blockHint.hidden = true;
+    renderExtraForm();
+    renderYear();
+    return;
+  }
   eyebrow.textContent = `${formatTime(viewStart())} bis ${formatTime(DAY_END)} Uhr`;
   modeButtons.forEach((btn) => btn.classList.toggle('active', btn.dataset.mode === scheduleMode));
   blockToggle.classList.toggle('active', editingBlocks);

@@ -4478,3 +4478,182 @@ textarea {
   font-weight: 750;
   pointer-events: none;
 }
+
+.year-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 170px;
+  gap: 20px;
+  align-items: start;
+  margin-top: 16px;
+}
+
+.year-layout[hidden],
+.schedule-layout[hidden],
+.range-nav[hidden] {
+  display: none;
+}
+
+.year-month {
+  margin-bottom: 18px;
+  padding: 16px 18px;
+  border-radius: 18px;
+  background: #FFFFFF;
+  box-shadow: var(--shadow);
+}
+
+.year-month-title {
+  margin: 0 0 10px;
+  font-size: 18px;
+  font-weight: 750;
+}
+
+.year-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.yd-head {
+  padding: 0 6px;
+  color: var(--soft);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.yd {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  min-height: 78px;
+  padding: 6px 7px 10px;
+  overflow: hidden;
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  background: #FFFFFF;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.yd:hover {
+  border-color: var(--ink);
+}
+
+.yd.weekend {
+  background: #FAF9F6;
+}
+
+.yd.empty {
+  border: none;
+  background: transparent;
+  cursor: default;
+}
+
+.yd-num {
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.yd.today .yd-num {
+  padding: 0 7px;
+  border-radius: 999px;
+  background: var(--pink);
+  color: #FFFFFF;
+}
+
+.yd-dots {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.yd-dot {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border: 2px solid var(--c);
+  border-radius: 50%;
+  background: var(--c);
+}
+
+.yd-dot.cancelled {
+  background: transparent;
+}
+
+.yd-dot.big {
+  width: 11px;
+  height: 11px;
+}
+
+.yd .wg-exam.yd-exam {
+  max-width: 100%;
+  padding: 1px 6px;
+  overflow: hidden;
+  font-size: 11px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.yd-birthday,
+.yd-feiertag {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 11px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.yd-birthday {
+  color: var(--soft);
+}
+
+.yd-feiertag {
+  color: var(--pink);
+  font-weight: 600;
+}
+
+.yd-bar {
+  position: absolute;
+  left: 7px;
+  right: 7px;
+  bottom: 0;
+  height: 4px;
+  border-radius: 4px 4px 0 0;
+}
+
+.year-legend {
+  position: sticky;
+  top: 16px;
+  padding: 16px;
+  border-radius: 18px;
+  background: #FFFFFF;
+  box-shadow: var(--shadow);
+}
+
+.year-legend-title {
+  margin-bottom: 6px;
+  font-size: 15px;
+  font-weight: 750;
+}
+
+.year-legend-group {
+  margin: 10px 0 4px;
+  color: var(--soft);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.year-legend-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 0;
+  font-size: 14px;
+}
