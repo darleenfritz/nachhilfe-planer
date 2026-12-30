@@ -10,7 +10,7 @@ const COLOR_PRESETS = [
   { name: 'Rot und Himmelblau', main: '#E2363B', second: '#9AD7FF' },
   { name: 'Türkis und Rosa', main: '#00A6A6', second: '#FFB3D9' },
 ];
-const COLORS = ['#FF2E88', '#C6F432', '#3D8BF2', '#F5A623', '#9B6BFF', '#22B573', '#00B8D9', '#F2668F'];
+const COLORS = ['#E6194B', '#1F6FEB', '#F5C400', '#2EAA4A', '#7B2FBF', '#F58231', '#00B8D9', '#F032E6', '#8B5A2B', '#17171A', '#FF9EC4', '#0B1F7A', '#8A8A8F', '#7A0019'];
 const DURATIONS = [30, 45, 50, 60];
 const RANGE_MONTHS = 3;
 const RANGE_STEP = 1;
@@ -4158,6 +4158,26 @@ function nextFreeColor() {
   return COLORS.find((c) => !used.includes(c.toLowerCase())) || COLORS[activeStudents().length % COLORS.length];
 }
 
+async function redistributeColors() {
+  const students = activeStudents().sort((a, b) => (a.art === b.art ? 0 : a.art === 'privat' ? -1 : 1) || byFirstName(a, b));
+  if (students.length === 0) return;
+  const ok = await askConfirm(`Alle ${students.length} Schüler bekommen neue, gut unterscheidbare Farben. Danach kannst du einzelne Farben wie gewohnt im Schülerformular ändern. Vorher wird automatisch eine Sicherung angelegt.`, 'Neu verteilen');
+  if (!ok) return;
+  try {
+    await window.api.backupSnapshot('farben');
+  } catch (error) {
+    showAlert(`Die Sicherung hat nicht geklappt, deshalb wurde nichts geändert: ${error.message}`);
+    return;
+  }
+  const saved = await persist(() => {
+    students.forEach((s, i) => {
+      const target = data.students.find((t) => t.id === s.id);
+      if (target) target.farbe = COLORS[i % COLORS.length];
+    });
+  });
+  if (saved) showAlert('Die neuen Farben sind gespeichert.');
+}
+
 function renderColorSwatches() {
   const used = activeStudents().filter((s) => s.id !== editingId);
   const buttons = COLORS.map((color) => {
@@ -4883,6 +4903,8 @@ settingsForm.addEventListener('submit', async (event) => {
     }, 2500);
   }
 });
+
+document.getElementById('student-colors-redistribute').addEventListener('click', redistributeColors);
 
 colorMain.addEventListener('input', () => applyTheme({ main: colorMain.value, second: colorSecond.value }));
 colorSecond.addEventListener('input', () => applyTheme({ main: colorMain.value, second: colorSecond.value }));
